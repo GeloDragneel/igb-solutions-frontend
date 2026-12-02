@@ -242,21 +242,19 @@ export default function Header({ onMenu }) {
             {face(36)}
             <span className="me-text">
               <strong>{profile.name}</strong>
-              <span>{profile.role}</span>
+              <span>{profile.email || 'No email'}</span>
             </span>
             <Icon name="chevron" size={16} className="me-caret" />
           </button>
-
           {userOpen && (
             <div className="popover user-menu" role="menu">
               <div className="user-menu-head">
                 {face(42)}
                 <div>
                   <strong>{profile.name}</strong>
-                  <span>{profile.email || user?.username}</span>
+                  <span>{profile.email || 'No email'}</span>
                 </div>
               </div>
-
               <button role="menuitem" className="user-menu-item" onClick={openProfile}>
                 <Icon name="user" size={17} /> My profile
               </button>
