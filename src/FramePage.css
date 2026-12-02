@@ -1,0 +1,47 @@
+/* /view/... pages: one record only, shown inside a popup (no sidebar / top bar) */
+.frame-page {
+    min-height: 100vh;
+    padding: 16px;
+    background: var(--bg, #f4f6fb);
+    box-sizing: border-box;
+}
+
+.frame-page {
+    padding: 8px;
+    height: 100dvh;
+    overflow: hidden;
+    box-sizing: border-box;
+}
+
+.frame-page .inv-shell {
+    height: calc(100dvh - 16px) !important;
+    min-height: 0;
+}
+
+/* /view/... pages = one record shown inside a report popup (no sidebar / top bar):
+   the invoice fills the whole popup, buttons at the bottom, no empty space */
+.frame-page {
+    padding: 8px;
+    height: 100dvh;
+    overflow: hidden;
+    box-sizing: border-box;
+    --topbar-h: 0px;
+    --footer-h: 0px;
+    --inv-top: 16px;
+}
+
+.frame-page .inv-shell {
+    height: calc(100dvh - 16px) !important;
+    max-height: none !important;
+    min-height: 0;
+}
+
+.frame-page .inv-shell .inv-card {
+    flex: 1 1 auto !important;
+    min-height: 0;
+    max-height: none !important;
+}
+
+.frame-page .inv-body {
+    max-height: none !important;
+}

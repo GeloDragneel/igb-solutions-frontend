@@ -1,0 +1,119 @@
+/* E-Sub Report: the report fits the window — the table takes the space that is left,
+   so its horizontal scrollbar, totals and the pager are always on screen (no page scrolling) */
+.es-panel {
+    display: flex;
+    flex-direction: column;
+    height: calc(100vh - 175px);
+    min-height: 460px;
+    overflow: hidden;
+}
+
+.es-panel>.es-report {
+    flex: 1 1 auto;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+}
+
+.es-report>* {
+    flex: none;
+}
+
+.es-report>.es-scroll {
+    flex: 1 1 auto;
+    min-height: 140px;
+    max-height: none;
+}
+
+.es-report>.es-pager {
+    position: static;
+    margin-top: 8px;
+}
+
+/* Reference → opens the document */
+.es-refs {
+    white-space: nowrap;
+}
+
+.es-more {
+    margin-left: 8px;
+    padding: 1px 8px;
+    border: 1px solid color-mix(in srgb, var(--brand, #2563eb) 35%, transparent);
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--brand, #2563eb) 8%, transparent);
+    color: var(--brand, #2563eb);
+    font: inherit;
+    font-size: 12px;
+    font-weight: 700;
+    cursor: pointer;
+    white-space: nowrap;
+}
+
+.es-more:hover {
+    background: color-mix(in srgb, var(--brand, #2563eb) 16%, transparent);
+}
+
+.es-inv-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    max-height: 55vh;
+    overflow: auto;
+    display: grid;
+    gap: 2px;
+}
+
+.es-inv-list li {
+    padding: 7px 10px;
+    border-radius: 8px;
+}
+
+.es-inv-list li:nth-child(odd) {
+    background: var(--surface-2, #f8fafc);
+}
+
+.es-ref {
+    border: 0;
+    background: none;
+    padding: 0;
+    font: inherit;
+    color: var(--brand, #2563eb);
+    cursor: pointer;
+    white-space: nowrap;
+    text-decoration: underline;
+    text-decoration-color: color-mix(in srgb, var(--brand, #2563eb) 35%, transparent);
+    text-underline-offset: 2px;
+}
+
+.es-ref:hover {
+    text-decoration-color: var(--brand, #2563eb);
+}
+
+.es-ref:focus-visible {
+    outline: 2px solid var(--brand, #2563eb);
+    outline-offset: 2px;
+    border-radius: 3px;
+}
+
+@media (max-width: 900px) {
+    .es-panel {
+        height: auto;
+        overflow: visible;
+    }
+
+    .es-report>.es-scroll {
+        max-height: 70vh;
+    }
+}
+
+@media print {
+    .es-panel {
+        height: auto;
+        overflow: visible;
+    }
+
+    .es-report>.es-scroll {
+        max-height: none;
+        overflow: visible;
+    }
+}

@@ -1,69 +1,59 @@
-/* Financial Reports → Trial Balance: Print ▾ menu and PDF preview */
-.tbp-print {
-    position: relative;
-    display: inline-block;
-}
-
-.tbp-print-menu {
-    position: absolute;
-    right: 0;
-    top: calc(100% + 4px);
-    z-index: 20;
-    min-width: 170px;
-    margin: 0;
-    padding: 4px;
-    list-style: none;
-    background: var(--card);
-    border: 1px solid var(--line);
-    border-radius: 8px;
-    box-shadow: 0 8px 24px rgba(0, 0, 0, .12);
-}
-
-.tbp-print-menu button {
-    display: block;
-    width: 100%;
-    padding: 7px 10px;
+/* Trial Balance: amounts open the account details; documents open their page */
+.tb-amt {
     border: 0;
-    border-radius: 6px;
     background: none;
-    color: var(--ink);
+    padding: 0;
     font: inherit;
-    font-size: 13px;
-    text-align: left;
+    color: var(--brand, #2563eb);
+    cursor: pointer;
+    text-decoration: underline;
+    text-decoration-color: color-mix(in srgb, var(--brand, #2563eb) 35%, transparent);
+    text-underline-offset: 2px;
+}
+
+.tb-amt:hover {
+    text-decoration-color: var(--brand, #2563eb);
+}
+
+.tb-amt:focus-visible {
+    outline: 2px solid var(--brand, #2563eb);
+    outline-offset: 2px;
+    border-radius: 3px;
+}
+
+.tb-doc-link {
     cursor: pointer;
 }
 
-.tbp-print-menu button:hover,
-.tbp-print-menu button:focus-visible {
-    background: var(--brand-soft, rgba(37, 99, 235, .08));
-    outline: none;
+.tb-doc-link:hover td {
+    background: color-mix(in srgb, var(--brand, #2563eb) 6%, transparent);
 }
 
-.tbp-pdf {
-    display: block;
-    width: 100%;
-    height: 75vh;
-    border: 0;
-    border-radius: 8px;
-    background: #525659;
+.tb-doc-link:focus-visible {
+    outline: 2px solid var(--brand, #2563eb);
+    outline-offset: -2px;
 }
 
-/* ADD to TrialBalance.css – the "Not balanced" bar under the table */
+.tb-ref {
+    color: var(--brand, #2563eb);
+    font-weight: 600;
+    text-decoration: underline;
+    text-decoration-color: color-mix(in srgb, var(--brand, #2563eb) 40%, transparent);
+    text-underline-offset: 2px;
+}
+
+/* the "Not balanced" note sits above the table */
 .tb-off {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-    flex-wrap: wrap;
-    margin: 10px 0 0;
-    padding: 10px 14px;
-    border-radius: 10px;
-    font-size: 13px;
-    background: color-mix(in srgb, #dc2626 9%, transparent);
-    border: 1px solid color-mix(in srgb, #dc2626 35%, transparent);
-    color: var(--ink);
+    margin: 0 0 10px;
 }
 
-.tb-off b {
-    color: #dc2626;
+/* the bar takes ~52px above the table → the table is that much shorter, so the Total row stays on screen */
+.tb-off+.tb-scroll {
+    max-height: calc(100vh - 403px);
+}
+
+@media print {
+    .tb-off+.tb-scroll {
+        max-height: none;
+    }
 }

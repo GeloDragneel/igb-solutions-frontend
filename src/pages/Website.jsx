@@ -795,7 +795,6 @@ export default function Website() {
                     <Link to="/login" className="ws-btn ws-btn-white ws-btn-lg">Login <Svg d={I.arrow} size={18} /></Link>
                 </div>
             </section>
-
             <footer className="ws-foot">
                 <div className="ws-wrap ws-foot-grid">
                     <div className="ws-foot-brand">

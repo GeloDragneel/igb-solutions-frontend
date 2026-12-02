@@ -1,0 +1,67 @@
+/* ExpenseDetail: "+ Apply ATC" buttons in the summary (dashed card with a + badge; same look in light / dark) */
+.inv-atc-add {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    padding: 8px 12px;
+    border: 1.5px dashed color-mix(in srgb, var(--brand, #2563eb) 45%, transparent);
+    border-radius: 12px;
+    background: color-mix(in srgb, var(--brand, #2563eb) 5%, transparent);
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+    transition: background .15s, border-color .15s, transform .15s
+}
+
+.inv-atc-add:hover {
+    border-style: solid;
+    border-color: var(--brand, #2563eb);
+    background: color-mix(in srgb, var(--brand, #2563eb) 10%, transparent)
+}
+
+.inv-atc-add:active {
+    transform: scale(.99)
+}
+
+.inv-atc-add:focus-visible {
+    outline: 2px solid var(--brand, #2563eb);
+    outline-offset: 2px
+}
+
+.inv-atc-plus {
+    flex: none;
+    width: 26px;
+    height: 26px;
+    border-radius: 8px;
+    display: grid;
+    place-items: center;
+    font-size: 18px;
+    font-weight: 700;
+    line-height: 1;
+    color: #fff;
+    background: var(--brand, #2563eb);
+    box-shadow: 0 4px 10px -4px var(--brand, #2563eb)
+}
+
+.inv-atc-text {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    line-height: 1.2
+}
+
+.inv-atc-text b {
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--brand, #2563eb)
+}
+
+.inv-atc-text small {
+    font-size: 11px;
+    opacity: .65;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis
+}

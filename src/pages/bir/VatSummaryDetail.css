@@ -1,0 +1,21 @@
+/* VAT Summary → Details popup: each document opens its page */
+.vs-doc-link {
+    cursor: pointer;
+}
+
+.vs-doc-link:hover td {
+    background: color-mix(in srgb, var(--brand, #2563eb) 6%, transparent);
+}
+
+.vs-doc-link:focus-visible {
+    outline: 2px solid var(--brand, #2563eb);
+    outline-offset: -2px;
+}
+
+.vs-ref {
+    color: var(--brand, #2563eb);
+    font-weight: 600;
+    text-decoration: underline;
+    text-decoration-color: color-mix(in srgb, var(--brand, #2563eb) 40%, transparent);
+    text-underline-offset: 2px;
+}

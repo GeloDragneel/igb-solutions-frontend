@@ -2,7 +2,8 @@
 //   mode "asof": pick a month → everything unpaid as of month end (0-30 · 31-60 · 61-90 · Over 90)
 //   mode "aged": Declared Month / Date Range / Date of Entry, customer or vendor, branch (… · 91-120 · Over 120)
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { useLocation, useNavigate } from "react-router-dom";
+import { useLocation } from "react-router-dom";
+import Modal from "../../components/Modal";
 import SearchCard from "../../components/SearchCard";
 import SearchSelect from "../../components/SearchSelect";
 import { useToast } from "../../components/Toast";
@@ -26,7 +27,7 @@ export default function AgingReport({ type, mode }) {
   const { user } = useAuth();
   const notify = useToast();
   const location = useLocation();
-  const navigate = useNavigate();
+  const [frame, setFrame] = useState(null);         // { title, url } the invoice in a popup
   const ar = type === "ar";
   const party = ar ? "Customer" : "Vendor";
   const base = location.pathname.replace(/\/aged\/?$/, "");
@@ -113,9 +114,10 @@ export default function AgingReport({ type, mode }) {
   };
 
   const partyOpts = [{ value: "", label: `All ${party.toLowerCase()}s` }, ...(data?.parties || []).map((p) => ({ value: String(p.id), label: p.name }))];
+  // the invoice opens in a popup (/view pages: the record only, no sidebar / top bar) – same as the other reports
   const openInvoice = (r) => {
-    if (ar) navigate(`/task/sales/${encodeURIComponent(r.invoice_no)}`, { state: { from: location.pathname } });
-    else navigate(`/task/${r.trans_type === "Expenses" ? "expenses" : "purchases"}/${encodeURIComponent(r.invoice_no)}`, { state: { from: location.pathname } });
+    const mod = ar ? "sales" : r.trans_type === "Expenses" ? "expenses" : "purchases";
+    setFrame({ title: `${r.party_name} · ${r.document_no || r.invoice_no}`, url: `/view/${mod}/${encodeURIComponent(r.invoice_no)}` });
   };
 
   return (
@@ -159,12 +161,13 @@ export default function AgingReport({ type, mode }) {
               </>
             )}
             {data?.branches?.length > 1 && (
-              <label className="ag-f"><span>Branch</span>
-                <select className="input" value={branch} onChange={(e) => setBranch(e.target.value)}>
-                  <option value="current">This branch</option>
-                  <option value="all">All branches</option>
-                  {data.branches.map((b) => <option key={b.id} value={String(b.id)}>{b.label}</option>)}
-                </select></label>
+              <div className="ag-f ag-party"><span>Branch</span>
+                <SearchSelect value={branch} onChange={setBranch} searchPlaceholder="Search branch..." aria-label="Branch"
+                  options={[
+                    { value: "current", label: "This branch" },
+                    { value: "all", label: "All branches" },
+                    ...data.branches.map((b) => ({ value: String(b.id), label: b.label })),
+                  ]} /></div>
             )}
           </div>
         }
@@ -226,6 +229,13 @@ export default function AgingReport({ type, mode }) {
           </table>
         </div>
       </section>
+
+      {frame && (
+        <Modal title={frame.title} onClose={() => setFrame(null)} size="xxlg">
+          <iframe src={frame.url} title={frame.title}
+            style={{ display: "block", width: "100%", height: "78vh", border: 0, borderRadius: 10, background: "var(--bg, #f4f6fb)" }} />
+        </Modal>
+      )}
     </div>
   );
 }
@@ -239,7 +249,7 @@ function GroupRows({ g, buckets, onOpen }) {
       </tr>
       {g.rows.map((r) => (
         <tr key={r.id} className="ag-row" tabIndex={0} onClick={() => onOpen(r)} onKeyDown={(e) => e.key === "Enter" && onOpen(r)}>
-          <td className="ag-sticky ag-doc">{r.document_no}</td>
+          <td className="ag-sticky ag-doc" title="Open details">{r.document_no || r.invoice_no}</td>
           <td className="c">{fmtDay(r.date)}</td>
           <td className="c">{r.days}</td>
           {buckets.map((b) => <td key={b.key} className="n">{Number(r[b.key]) ? money(r[b.key]) : ""}</td>)}

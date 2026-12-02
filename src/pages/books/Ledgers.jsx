@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useLocation, useNavigate } from "react-router-dom";
 import SearchSelect from "../../components/SearchSelect";
 import Modal from "../../components/Modal";
 import { useToast } from "../../components/Toast";
@@ -75,19 +74,19 @@ function useAccountOpts() {
             .map((a) => ({ value: a.account_code, label: `${a.account_code} - ${a.account_name}` })),
     ];
 }
-// where a ledger line's Reference opens (trans_type / jrnl from ReportController::ledgerEntries)
+// where a ledger line's Reference opens — in a popup (/view pages: the record only, no sidebar / top bar)
 //   INV, RV → Sales · AP + PJ → Purchases · AP + CDJ → Expenses · PO → Purchase Order
-//   GRN → Receive Inventory · GJ (JV, AJ, DEP, CE) → General Journal popup
+//   GRN → Receive Inventory · GJ (JV, AJ, DEP, CE) → General Journal
 const refLink = (r) => {
     const ref = encodeURIComponent(r.ref_data || r.reference || "");
     if (!ref) return null;
     switch (r.trans_type) {
         case "INV":
-        case "RV": return `/task/sales/${ref}`;
-        case "AP": return r.jrnl === "CDJ" ? `/task/expenses/${ref}` : `/task/purchases/${ref}`;
-        case "PO": return `/task/purchases/purchase-orders/${ref}`;
-        case "GRN": return `/task/inventory/receive/${ref}`;
-        case "GJ": return `/task/general-journal?jv=${ref}`;
+        case "RV": return `/view/sales/${ref}`;
+        case "AP": return r.jrnl === "CDJ" ? `/view/expenses/${ref}` : `/view/purchases/${ref}`;
+        case "PO": return `/view/purchase-orders/${ref}`;
+        case "GRN": return `/view/inventory/receive/${ref}`;
+        case "GJ": return `/view/general-journal?jv=${ref}`;
         default: return null;
     }
 };
@@ -578,46 +577,55 @@ function MonthDetail({ detail, branch, onClose }) {
    Ledger table (used by General Ledger and the Summary popup)
    ========================================================= */
 function LedgerTable({ groups, loading, loaded, beginDate }) {
-    const navigate = useNavigate();
-    const location = useLocation();
+    const [frame, setFrame] = useState(null);         // { title, url } document popup
 
     const openRef = (r) => {
-        const to = refLink(r);
-        if (to) navigate(to, { state: { from: location.pathname } });
+        const url = refLink(r);
+        if (url) setFrame({ title: `${r.jrnl ? `${r.jrnl} · ` : ""}${r.reference || r.ref_data}`, url });
     };
 
     return (
-        <table className="table gl-table">
-            <thead>
-                <tr>
-                    <th>Account ID</th>
-                    <th>Account Description</th>
-                    <th>Date</th>
-                    <th>Reference</th>
-                    <th>Jrnl</th>
-                    <th>Trans Description</th>
-                    <th className="ta-right">Debit Amount</th>
-                    <th className="ta-right">Credit Amount</th>
-                    <th className="ta-right">Balance</th>
-                </tr>
-            </thead>
-            <tbody>
-                {loading &&
-                    Array.from({ length: 12 }).map((_, i) => (
-                        <tr key={i}>
-                            {["50%", "75%", "55%", "60%", "40%", "80%", "60%", "60%", "60%"].map((w, c) => (
-                                <td key={c} className={c > 5 ? "ta-right" : ""}><span className="sk sk-cell" style={{ width: w }} /></td>
-                            ))}
-                        </tr>
-                    ))}
+        <>
+            <table className="table gl-table">
+                <thead>
+                    <tr>
+                        <th>Account ID</th>
+                        <th>Account Description</th>
+                        <th>Date</th>
+                        <th>Reference</th>
+                        <th>Jrnl</th>
+                        <th>Trans Description</th>
+                        <th className="ta-right">Debit Amount</th>
+                        <th className="ta-right">Credit Amount</th>
+                        <th className="ta-right">Balance</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {loading &&
+                        Array.from({ length: 12 }).map((_, i) => (
+                            <tr key={i}>
+                                {["50%", "75%", "55%", "60%", "40%", "80%", "60%", "60%", "60%"].map((w, c) => (
+                                    <td key={c} className={c > 5 ? "ta-right" : ""}><span className="sk sk-cell" style={{ width: w }} /></td>
+                                ))}
+                            </tr>
+                        ))}
 
-                {!loading && loaded && groups.length === 0 && (
-                    <tr><td colSpan={9} className="empty">No entries for this period.</td></tr>
-                )}
+                    {!loading && loaded && groups.length === 0 && (
+                        <tr><td colSpan={9} className="empty">No entries for this period.</td></tr>
+                    )}
 
-                {!loading && groups.map((g) => <GroupRows key={g.code} g={g} beginDate={beginDate} onOpen={openRef} />)}
-            </tbody>
-        </table>
+                    {!loading && groups.map((g) => <GroupRows key={g.code} g={g} beginDate={beginDate} onOpen={openRef} />)}
+                </tbody>
+            </table>
+
+            {/* the document in a popup (same as the other reports) */}
+            {frame && (
+                <Modal title={frame.title} onClose={() => setFrame(null)} size="xxlg">
+                    <iframe src={frame.url} title={frame.title}
+                        style={{ display: "block", width: "100%", height: "78vh", border: 0, borderRadius: 10, background: "var(--bg, #f4f6fb)" }} />
+                </Modal>
+            )}
+        </>
     );
 }
 

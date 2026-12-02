@@ -4,6 +4,7 @@ import { useToast } from "../../components/Toast";
 import { useAuth, apiFetch, apiBlob } from "../../context/AuthContext";
 import { usePeriod } from "../../context/PeriodContext";
 import "./EsubReport.css";
+import "./EsubReportDetail.css";
 
 const REPORTS = [
     { id: "P", code: "Purchases", name: "Purchase Summary" },
@@ -62,6 +63,28 @@ const cacheSet = (k, v) => {
 
 const n2 = (v) => (Number(v) || 0).toLocaleString("en-PH", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const fmtTin = (t) => String(t || "").replace(/(\d{3})(\d{3})(\d{3})(\d{3})?/, (_, a, b, c, d) => [a, b, c, d].filter(Boolean).join("-"));
+
+// Reference → its document in a popup (/view pages). AP-… can be a purchase or an expense: asked once, then remembered
+const REF_RE = /^(INV|AP|GRN)-/i;
+const isRefCol = (c) => /^(ref|reference|invoice_no)$/i.test(c.key) || /reference/i.test(c.label || "");
+const apKind = new Map();                                   // AP no. → "purchases" | "expenses"
+// a line that says which record it is (1601-EQ / 1604-E: _ref + _module from the server)
+const MODULE_PATH = { sales: "/view/sales", purchases: "/view/purchases", expenses: "/view/expenses", grn: "/view/inventory/receive" };
+const moduleUrl = (ref, module) => (ref && MODULE_PATH[module] ? `${MODULE_PATH[module]}/${encodeURIComponent(ref)}` : null);
+async function refUrl(ref) {
+    const r = String(ref || "").trim();
+    const enc = encodeURIComponent(r);
+    if (/^INV-/i.test(r)) return `/view/sales/${enc}`;
+    if (/^GRN-/i.test(r)) return `/view/inventory/receive/${enc}`;
+    if (/^AP-/i.test(r)) {
+        if (!apKind.has(r)) {
+            try { await apiFetch(`/purchases/invoice/${enc}`); apKind.set(r, "purchases"); }
+            catch { apKind.set(r, "expenses"); }
+        }
+        return `/view/${apKind.get(r)}/${enc}`;
+    }
+    return null;
+}
 
 // "Save As" window where the browser supports it, normal download otherwise
 async function saveWithDialog(filename, content) {
@@ -140,6 +163,16 @@ export default function EsubReport() {
     const [check, setCheck] = useState(null);                // validation popup: { data, mode: "errors" | "warnings" }
     const [flash, setFlash] = useState(0);                   // line number to highlight
     const [pickFor, setPickFor] = useState(null);            // "pdf" | "xlsx" → the "Columns to print" popup
+    const [frame, setFrame] = useState(null);                // { title, url } document popup
+    const [invList, setInvList] = useState(null);            // { name, list } all invoices of one Sales Summary line
+    const openRef = async (ref, title) => {
+        const url = await refUrl(ref);
+        if (url) setFrame({ title: title || ref, url });
+    };
+    const openModule = (ref, module, title) => {
+        const url = moduleUrl(ref, module);
+        if (url) setFrame({ title: title || ref, url });
+    };
     const reqId = useRef(0);                                 // only the latest request fills the screen
     // long text columns that get cut off with "…"
     const CLIP = { name: "es-clip-name", address: "es-clip-addr", city: "es-clip-city" };
@@ -312,6 +345,12 @@ export default function EsubReport() {
     const start = per ? (curPage - 1) * per : 0;
     const pageRows = per ? allRows.slice(start, start + per) : allRows;
     const v = shown?.validation;
+    // on screen only: Sales Summary → the invoices of each customer · 1604-E → the document no.
+    const viewCols = !shown ? [] : type === "S"
+        ? [{ key: "ref", label: "Invoices" }, ...shown.columns]
+        : type === "1604E" && !shown.columns.some((c) => c.key === "doc")
+            ? shown.columns.flatMap((c) => (c.key === "tin" ? [c, { key: "doc", label: "Document No" }] : [c]))
+            : shown.columns;
     // line number → "err" | "warn"
     const marks = useMemo(() => {
         const m = {};
@@ -430,7 +469,7 @@ export default function EsubReport() {
                                     <thead>
                                         <tr>
                                             <th className="ta-right">#</th>
-                                            {shown.columns.map((c) => (
+                                            {viewCols.map((c) => (
                                                 <th key={c.key} className={c.money || c.pct ? "ta-right" : CLIP[c.key] ? `es-clip ${CLIP[c.key]}` : ""}>
                                                     {c.label}
                                                 </th>
@@ -439,17 +478,52 @@ export default function EsubReport() {
                                     </thead>
                                     <tbody>
                                         {shown.rows.length === 0 && (
-                                            <tr><td colSpan={shown.columns.length + 1} className="empty">No transactions for this period.</td></tr>
+                                            <tr><td colSpan={viewCols.length + 1} className="empty">No transactions for this period.</td></tr>
                                         )}
                                         {pageRows.map((row, i) => (
                                             <tr key={start + i} className={[marks[start + i + 1] ? `es-row-${marks[start + i + 1]}` : "", flash === start + i + 1 ? "es-row-flash" : ""].join(" ").trim() || undefined}>
                                                 <td className="ta-right muted">{start + i + 1}</td>
-                                                {shown.columns.map((c) => {
+                                                {viewCols.map((c) => {
                                                     const text = row[c.key] ?? "";
+                                                    // Sales Summary: "INV-1, INV-2, …" → each one opens
+                                                    // first invoice + "+N more" (the full list opens in a popup)
+                                                    if (type === "S" && c.key === "ref") {
+                                                        const list = String(row._invs || text).split(/,\s*/).filter(Boolean);
+                                                        const count = Math.max(Number(row._ninv) || 0, list.length);
+                                                        const first = list[0];
+                                                        return (
+                                                            <td key={c.key} className="es-refs">
+                                                                {first && (REF_RE.test(first)
+                                                                    ? <button type="button" className="es-ref" onClick={() => openRef(first)} title="Open details">{first}</button>
+                                                                    : <span>{first}</span>)}
+                                                                {count > 1 && (
+                                                                    <button type="button" className="es-more" title="See all invoices"
+                                                                        onClick={() => setInvList({ name: row.name, list, count })}>
+                                                                        +{count - 1} more
+                                                                    </button>
+                                                                )}
+                                                            </td>
+                                                        );
+                                                    }
+                                                    // 1601-EQ / 1604-E: Document No → its record
+                                                    if (c.key === "doc" && row._ref && moduleUrl(row._ref, row._module)) {
+                                                        return (
+                                                            <td key={c.key}>
+                                                                <button type="button" className="es-ref" onClick={() => openModule(row._ref, row._module, text || row._ref)} title="Open details">{text || row._ref}</button>
+                                                            </td>
+                                                        );
+                                                    }
                                                     if (CLIP[c.key]) {
                                                         return (
                                                             <td key={c.key} className={`es-clip ${CLIP[c.key]}`} title={text}>
                                                                 {text}
+                                                            </td>
+                                                        );
+                                                    }
+                                                    if (isRefCol(c) && REF_RE.test(String(text))) {
+                                                        return (
+                                                            <td key={c.key}>
+                                                                <button type="button" className="es-ref" onClick={() => openRef(text)} title="Open details">{text}</button>
                                                             </td>
                                                         );
                                                     }
@@ -466,7 +540,7 @@ export default function EsubReport() {
                                         <tfoot>
                                             <tr>
                                                 <td />
-                                                {shown.columns.map((c, i) => (
+                                                {viewCols.map((c, i) => (
                                                     <td key={c.key} className={c.money ? "ta-right mono strong" : "strong"}>
                                                         {i === 0 ? "Total" : c.money && shown.totals[c.key] !== undefined ? n2(shown.totals[c.key]) : ""}
                                                     </td>
@@ -532,6 +606,34 @@ export default function EsubReport() {
                     onClose={() => setPickFor(null)}
                     onPrint={(cols) => print(pickFor, cols)}
                 />
+            )}
+
+            {/* Sales Summary: every invoice of one line */}
+            {invList && (
+                <Modal title={`Invoices · ${invList.name || "—"}`} onClose={() => setInvList(null)} size="sm"
+                    footer={<button className="btn" onClick={() => setInvList(null)}>Close</button>}>
+                    <p className="muted small" style={{ margin: "0 0 8px" }}>
+                        {invList.count} invoice{invList.count === 1 ? "" : "s"}
+                        {invList.list.length < invList.count ? ` · showing ${invList.list.length} (update the server to list them all)` : ""}
+                    </p>
+                    <ul className="es-inv-list">
+                        {invList.list.map((no) => (
+                            <li key={no}>
+                                {REF_RE.test(no)
+                                    ? <button type="button" className="es-ref" onClick={() => openRef(no)} title="Open details">{no}</button>
+                                    : <span className="mono">{no}</span>}
+                            </li>
+                        ))}
+                    </ul>
+                </Modal>
+            )}
+
+            {/* the document behind a Reference (same as the other reports) */}
+            {frame && (
+                <Modal title={frame.title} onClose={() => setFrame(null)} size="xxlg">
+                    <iframe src={frame.url} title={frame.title}
+                        style={{ display: "block", width: "100%", height: "78vh", border: 0, borderRadius: 10, background: "var(--bg, #f4f6fb)" }} />
+                </Modal>
             )}
 
             {pdf && (

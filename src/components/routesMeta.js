@@ -34,6 +34,7 @@ export const NAV = [
           { to: "/setup/chart-of-accounts", label: "Charts of Account" },
           { to: "/setup/warehouses", label: "Store / Warehouse" },
           { to: "/setup/discounts", label: "Discount List" },
+          { to: "/setup/couriers", label: "Courier" },
         ],
       },
       {
@@ -150,14 +151,10 @@ export const NAV = [
         items: [
           { to: "/hr/dashboard", label: "Dashboard" },
           { to: "/hr/attendance", label: "Attendance" },
-          // { to: "/hr/biometric", label: "Biometric" },
           { to: "/hr/payroll", label: "Payroll" },
           { to: "/hr/employees", label: "Employees" },
-          // { to: "/hr/performance", label: "Performance" },
           { to: "/hr/manage-leave", label: "Manage Leave" },
           { to: "/hr/manage-overtime", label: "Manage Overtime" },
-          // { to: "/hr/cofe", label: "COFE" },
-          // { to: "/hr/advances", label: "Advances" },
           { to: "/hr/lending", label: "Lending" },
           { to: "/hr/settings", label: "Settings" },
         ],
@@ -217,11 +214,9 @@ export const ROUTE_META = Object.fromEntries(
 export const SALES_TABS = [
   { to: "/task/sales", label: "Invoice", end: true },
   { to: "/task/sales-orders", label: "Sales Order" },
-  // { to: "/task/sales/pos", label: "POS" },
   { to: "/task/sales/scanned-receipts", label: "Scanned Receipts" },
   { to: "/task/sales/invalid", label: "Invalid - Partially Invalid - Cancel" },
   { to: "/task/sales/for-collection", label: "For Collection" },
-  // { to: "/task/sales/missing-invoices", label: "Missing invoice monitoring" },
 ];
 
 export const PURCHASE_TABS = [
@@ -260,6 +255,7 @@ export const BANKING_TABS = [
   { to: "/task/banking", label: "Collection", end: true },
   { to: "/task/banking/payment", label: "Payment" },
   { to: "/task/banking/petty-cash", label: "Petty Cash" },
+  { to: "/task/banking/reconciliation", label: "Bank Reconciliation" },
 ];
 
 // Add sub pages to ROUTE_META so the title and breadcrumbs work

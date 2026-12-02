@@ -5,6 +5,7 @@ import { useToast } from "../../components/Toast";
 import { useAuth, apiFetch, apiBlob } from "../../context/AuthContext";
 import { usePeriod } from "../../context/PeriodContext";
 import "./Journals.css";
+import "./JournalsDetail.css";
 
 const TABS = [
     { key: "sales", label: "Sales Journal", title: "Sales Journal", endpoint: "/journals/sales" },
@@ -19,6 +20,14 @@ const PRINT_FILE = {
     purchases: "Purchase_Receipts_Journal",
     disbursement: "Cash_Disbursement_Journal",
     general: "General_Journal",
+};
+
+// click a row → the document's details (same /view pages as the other reports); General Journal has no detail page
+const VIEW_PATH = { sales: "/view/sales", purchases: "/view/purchases", disbursement: "/view/expenses" };
+//   Sales: invoice_no (INV-…) · Purchases / Disbursement: ref (AP-…, the journal shows the document no.)
+const docUrl = (tab, r) => {
+    const ref = tab === "sales" ? r?.invoice_no : r?.ref;
+    return ref && VIEW_PATH[tab] ? `${VIEW_PATH[tab]}/${encodeURIComponent(ref)}` : null;
 };
 
 const FILTERS = [
@@ -59,6 +68,11 @@ export default function Journals() {
     const [printing, setPrinting] = useState(false);
     const [pdf, setPdf] = useState(null);             // { url, name } for the preview
     const menuRef = useRef(null);
+    const [frame, setFrame] = useState(null);         // { title, url } document details
+    const openDoc = (r) => {
+        const url = docUrl(tab, r);
+        if (url) setFrame({ title: `${current.title} · ${r.tran || r.ref || r.invoice_no}`, url });
+    };
 
     // switching filter type changes the input format
     const changeType = (t) => {
@@ -261,10 +275,17 @@ export default function Journals() {
                                 {!loading &&
                                     groups.map((r, i) =>
                                         r ? (
-                                            <tr key={i}>
+                                            <tr key={i}
+                                                {...(docUrl(tab, r) ? {
+                                                    className: "jr-row-link",
+                                                    tabIndex: 0,
+                                                    title: "Open details",
+                                                    onClick: () => openDoc(r),
+                                                    onKeyDown: (e) => e.key === "Enter" && openDoc(r),
+                                                } : {})}>
                                                 <td>{r.date}</td>
                                                 <td className="mono">{r.account_id}</td>
-                                                <td className="mono">{r.tran}</td>
+                                                <td className="mono">{docUrl(tab, r) ? <span className="jr-ref">{r.tran}</span> : r.tran}</td>
                                                 <td>{r.name}</td>
                                                 <td>{r.description}</td>
                                                 <td className="ta-right mono">{n4(r.debit)}</td>
@@ -287,6 +308,17 @@ export default function Journals() {
                         </table>
                     </div>
                 </>
+            )}
+
+            {/* document details (same as the other reports) */}
+            {frame && (
+                <Modal title={frame.title} onClose={() => setFrame(null)} size="xxlg">
+                    <iframe
+                        src={frame.url}
+                        title={frame.title}
+                        style={{ display: "block", width: "100%", height: "78vh", border: 0, borderRadius: 10, background: "var(--bg, #f4f6fb)" }}
+                    />
+                </Modal>
             )}
 
             {pdf && (

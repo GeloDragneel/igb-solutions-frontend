@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { useAuth, apiFetch } from "../context/AuthContext";
 import { usePeriod } from "../context/PeriodContext";
 import Icon from "../components/Icons";
@@ -7,6 +7,7 @@ import Modal from "../components/Modal";
 import { fmtDate, money } from "../utils/format";
 import { calc as itsCalc, fromApi as itsFromApi } from "./bir/IncomeTaxSummary";
 import "./HomePayables.css";
+import "./HomeDetail.css";
 
 /* =========================================================
    BIR filing calendar (Philippines) – the dates of the RETURN DEADLINE schedule, exactly as written
@@ -85,6 +86,69 @@ const BIR_LINKS = [
     ["ORUS", "https://orus.bir.gov.ph/"],
     ["eBIRForms", "https://www.bir.gov.ph/ebirforms"],
 ];
+/* ---------- "+ New" dropdown (hero): one button instead of five ---------- */
+const NEW_ITEMS = [
+    ["/task/sales/new", "New Sales Invoice", "receipt"],
+    ["/task/purchases/new", "New purchase", "cart"],
+    ["/task/expenses/new", "New expense", "wallet"],
+    ["/setup/product", "New Inventory Item", "box"],
+    ["/task/general-journal", "Journal entry", "book"],
+];
+function NewMenu() {
+    const nav = useNavigate();
+    const btn = useRef(null);
+    const [pos, setPos] = useState(null);          // null = closed · { top, left } = open (fixed, so the hero can't clip it)
+    const close = () => setPos(null);
+    const toggle = () => {
+        if (pos) return close();
+        const r = btn.current.getBoundingClientRect();
+        setPos({ top: r.bottom + 8, left: r.left });
+    };
+    useEffect(() => {
+        if (!pos) return undefined;
+        const onDown = (e) => { if (!btn.current?.parentNode.contains(e.target)) close(); };
+        const onKey = (e) => { if (e.key === "Escape") close(); };
+        document.addEventListener("mousedown", onDown);
+        document.addEventListener("keydown", onKey);
+        window.addEventListener("scroll", close, true);
+        window.addEventListener("resize", close);
+        return () => {
+            document.removeEventListener("mousedown", onDown);
+            document.removeEventListener("keydown", onKey);
+            window.removeEventListener("scroll", close, true);
+            window.removeEventListener("resize", close);
+        };
+    }, [pos]);
+    return (
+        <div style={{ display: "contents" }}>
+            {/* an <a> like the old "New Sales Invoice" link, so it keeps the exact same hd-btn look */}
+            <a ref={btn} href="#new" role="button" className="hd-btn hd-btn-light" aria-haspopup="menu" aria-expanded={!!pos}
+                onClick={(e) => { e.preventDefault(); toggle(); }}>
+                <Icon name="plus" size={16} /> New <span aria-hidden="true" style={{ fontSize: 10, marginLeft: 4, display: "inline-block", transform: pos ? "rotate(180deg)" : "none", transition: "transform .15s" }}>▼</span>
+            </a>
+            {pos && (
+                <div role="menu" style={{
+                    position: "fixed", top: pos.top, left: pos.left, zIndex: 1000, minWidth: 220, padding: 6, borderRadius: 14,
+                    background: "var(--surface, #fff)", color: "var(--text, #1b2437)", border: "1px solid var(--border, #e2e8f0)",
+                    boxShadow: "0 18px 40px -12px rgba(15, 23, 42, .35)",
+                }}>
+                    {NEW_ITEMS.map(([to, label, icon]) => (
+                        <button key={to} type="button" role="menuitem" onClick={() => { close(); nav(to); }}
+                            style={{ display: "flex", alignItems: "center", gap: 10, width: "100%", padding: "9px 12px", border: 0, borderRadius: 10, background: "none", color: "inherit", font: "inherit", fontWeight: 600, fontSize: 14, textAlign: "left", cursor: "pointer" }}
+                            onMouseEnter={(e) => { e.currentTarget.style.background = "rgba(99, 102, 241, .1)"; }}
+                            onMouseLeave={(e) => { e.currentTarget.style.background = "none"; }}>
+                            <span style={{ display: "grid", placeItems: "center", width: 28, height: 28, borderRadius: 8, background: "rgba(99, 102, 241, .12)", color: "#6366f1" }}>
+                                <Icon name={icon} size={15} />
+                            </span>
+                            {label}
+                        </button>
+                    ))}
+                </div>
+            )}
+        </div>
+    );
+}
+
 /* ---------- number that counts up to its value (₱0 → ₱45,942,161.84) ---------- */
 function CountUp({ value, format = money, duration = 1200 }) {
     const target = Number(value) || 0;
@@ -348,11 +412,7 @@ export default function Home() {
                     <h1>{greet}, {name} <span aria-hidden="true">👋</span></h1>
                     <p>{data ? <>You made <b>{money(data.sales.total)}</b> in sales and spent <b>{money(costs)}</b> this period.</> : "Loading your numbers…"}</p>
                     <div className="hd-hero-actions">
-                        <Link to="/task/sales/new" className="hd-btn hd-btn-light"><Icon name="plus" size={16} /> New Sales Invoice</Link>
-                        <Link to="/task/purchases/new" className="hd-btn hd-btn-ghost">New purchase</Link>
-                        <Link to="/task/expenses/new" className="hd-btn hd-btn-ghost">New expense</Link>
-                        <Link to="/setup/product" className="hd-btn hd-btn-ghost">New Inventory Item</Link>
-                        <Link to="/task/general-journal" className="hd-btn hd-btn-ghost">Journal entry</Link>
+                        <NewMenu />
                     </div>
                 </div>
                 {next && (
@@ -581,8 +641,94 @@ const filedPill = (m) => (m.filed ? pill("green", "Filed") : pill("red", "Not fi
 const paidPill = (m) => (!m.filed ? pill("gray", "—") : m.paid ? pill("green", "Paid") : pill("amber", "Unpaid"));
 const reconPill = (v) => (v === true ? pill("green", "Reconciled ✓") : v === false ? pill("red", "Not reconciled") : pill("gray", "No books to compare"));
 
+// an invoice link (/task/…) → the same record in a popup (/view/…: no sidebar / top bar)
+const viewUrl = (link) => (link ? link.replace(/^\/task\/(sales|purchases|expenses)\//, "/view/$1/") : null);
+
+/* ---------- documents behind a month / branch total (Sales or Purchases & expenses) ---------- */
+function DocsModal({ docs, onClose }) {
+    const [rows, setRows] = useState(null);
+    const [error, setError] = useState("");
+    const [frame, setFrame] = useState(null);         // { title, url }
+
+    useEffect(() => {
+        let alive = true;
+        const qs = new URLSearchParams({ from: docs.from, to: docs.to, trans_type: "posted" });
+        const mods = docs.kind === "sales" ? [["sales", "Sales"]] : [["purchases", "Purchases"], ["expenses", "Expenses"]];
+        Promise.all(mods.map(([m, label]) => apiFetch(`/${m}?${qs}`).then((list) => (list || []).map((r) => ({ ...r, module: m, moduleLabel: label })))))
+            .then((all) => {
+                if (!alive) return;
+                const list = all.flat()
+                    .filter((r) => !/VOID/i.test(r.status || ""))
+                    .sort((a, b) => String(b.transaction_date || "").localeCompare(String(a.transaction_date || "")));
+                setRows(list);
+            })
+            .catch((e) => alive && setError(e.message || "Couldn't load the documents."));
+        return () => { alive = false; };
+    }, [docs]);
+
+    const total = (rows || []).reduce((n, r) => n + (Number(r.total) || 0), 0);
+    const open = (r) => setFrame({ title: `${r.moduleLabel} · ${r.document_no || r.invoice_no}`, url: `/view/${r.module}/${encodeURIComponent(r.invoice_no)}` });
+
+    return (
+        <>
+            <Modal title={docs.title} onClose={onClose} size="xlg" footer={<button className="btn btn-primary" onClick={onClose}>Close</button>}>
+                {error && <div className="alert-error" role="alert">{error}</div>}
+                <p className="muted small" style={{ margin: "0 0 8px" }}>
+                    {rows ? `${rows.length} record${rows.length === 1 ? "" : "s"} · this branch · invoice totals` : "Loading…"}
+                </p>
+                <div className="table-scroll hdd-scroll">
+                    <table className="table">
+                        <thead>
+                            <tr>
+                                <th>Date</th>
+                                <th>{docs.kind === "sales" ? "Customer" : "Vendor"}</th>
+                                <th>Invoice / Document</th>
+                                {docs.kind !== "sales" && <th>Module</th>}
+                                <th className="ta-right">Amount</th>
+                                <th>Status</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {!rows && !error && Array.from({ length: 6 }).map((_, i) => (
+                                <tr key={i}>{Array.from({ length: docs.kind === "sales" ? 5 : 6 }).map((__, j) => <td key={j}><span className="sk sk-cell" /></td>)}</tr>
+                            ))}
+                            {rows?.length === 0 && <tr><td colSpan={6} className="empty">No documents.</td></tr>}
+                            {rows?.map((r) => (
+                                <tr key={`${r.module}-${r.id}`} className="hdd-row" tabIndex={0} title="Open details"
+                                    onClick={() => open(r)} onKeyDown={(e) => e.key === "Enter" && open(r)}>
+                                    <td>{fmtDate(r.transaction_date)}</td>
+                                    <td><span className="hdd-name" title={r.customer_name}>{r.customer_name}</span></td>
+                                    <td><span className="hdd-ref mono">{r.document_no || r.invoice_no}</span></td>
+                                    {docs.kind !== "sales" && <td>{r.moduleLabel}</td>}
+                                    <td className="ta-right mono">{money(r.total)}</td>
+                                    <td>{/UNPAID/i.test(r.status) ? pill("amber", r.status) : /PAID/i.test(r.status) ? pill("green", r.status) : pill("gray", r.status || "—")}</td>
+                                </tr>
+                            ))}
+                        </tbody>
+                        {rows?.length > 0 && (
+                            <tfoot>
+                                <tr><td colSpan={docs.kind === "sales" ? 3 : 4} className="strong">Total</td><td className="ta-right mono strong">{money(total)}</td><td /></tr>
+                            </tfoot>
+                        )}
+                    </table>
+                </div>
+            </Modal>
+
+            {frame && (
+                <Modal title={frame.title} onClose={() => setFrame(null)} size="xxlg">
+                    <iframe src={frame.url} title={frame.title}
+                        style={{ display: "block", width: "100%", height: "78vh", border: 0, borderRadius: 10, background: "var(--bg, #f4f6fb)" }} />
+                </Modal>
+            )}
+        </>
+    );
+}
+
 function TileDetail({ tile, from, to, onClose }) {
     const [d, setD] = useState(null);
+    const [docs, setDocs] = useState(null);           // { kind, title, from, to } documents popup
+    const [frame, setFrame] = useState(null);         // { title, url } one invoice
+    const mLabel = (ym) => `${MONTHS[+ym.slice(5, 7) - 1]} ${ym.slice(0, 4)}`;
     const [error, setError] = useState("");
     const [showPrev, setShowPrev] = useState(false);
     const info = KIND_INFO[tile.kind] || {};
@@ -728,7 +874,12 @@ function TileDetail({ tile, from, to, onClose }) {
                                                 <td style={{ ...td, fontWeight: 700 }}>{m.label}</td>
                                                 <td style={num}>{m.count}</td>
                                                 {tile.kind === "buy" && <><td style={num}>{money(m.purchases)}</td><td style={num}>{money(m.expenses)}</td></>}
-                                                <td style={{ ...num, fontWeight: 700 }}>{money(m.books)}</td>
+                                                <td style={{ ...num, fontWeight: 700 }}>
+                                                    <button type="button" className="hdd-amt" title="View documents"
+                                                        onClick={() => setDocs({ kind: tile.kind, title: `${tile.label} · ${m.label}`, from: m.month, to: m.month })}>
+                                                        {money(m.books)}
+                                                    </button>
+                                                </td>
                                             </tr>
                                         ))}
                                     </tbody>
@@ -758,7 +909,14 @@ function TileDetail({ tile, from, to, onClose }) {
                                                 </td>
                                                 <td style={num}>{b.count}</td>
                                                 {tile.kind === "buy" && <><td style={num}>{money(b.purchases)}</td><td style={num}>{money(b.expenses)}</td></>}
-                                                <td style={{ ...num, fontWeight: 700 }}>{money(b.books)}</td>
+                                                <td style={{ ...num, fontWeight: 700 }}>
+                                                    {d.branches.length === 1 ? (
+                                                        <button type="button" className="hdd-amt" title="View documents"
+                                                            onClick={() => setDocs({ kind: tile.kind, title: `${tile.label} · ${[b.branch_code, b.trade_name].filter(Boolean).join(" - ")} · ${mLabel(from)} – ${mLabel(to)}`, from, to })}>
+                                                            {money(b.books)}
+                                                        </button>
+                                                    ) : money(b.books)}
+                                                </td>
                                             </tr>
                                         ))}
                                     </tbody>
@@ -841,7 +999,7 @@ function TileDetail({ tile, from, to, onClose }) {
                                                     {r.branch && isFlow && <small className="muted" style={{ display: "block", fontWeight: 400 }}>{r.branch}</small>}
                                                 </td>
                                                 <td style={td}>{r.link
-                                                    ? <Link to={r.link} onClick={onClose} className="mono">{r.document_no || r.invoice_no}</Link>
+                                                    ? <button type="button" className="hdd-link mono" onClick={() => setFrame({ title: `${info.party === "Customer" ? "Sales" : "Invoice"} · ${r.document_no || r.invoice_no}`, url: viewUrl(r.link) })}>{r.document_no || r.invoice_no}</button>
                                                     : <span className="mono" title="Open it from that branch's login">{r.document_no || r.invoice_no}</span>}</td>
                                                 {isOpen && <td style={{ ...num, color: r.days > 90 ? "#b91c1c" : r.days > 30 ? "#b45309" : undefined, fontWeight: 700 }}>{r.days ?? "—"}</td>}
                                                 <td style={{ ...num, fontWeight: 700 }}>{money(r.amount)}</td>
@@ -867,6 +1025,14 @@ function TileDetail({ tile, from, to, onClose }) {
                         </section>
                     )}
                 </>
+            )}
+
+            {docs && <DocsModal docs={docs} onClose={() => setDocs(null)} />}
+            {frame && (
+                <Modal title={frame.title} onClose={() => setFrame(null)} size="xxlg">
+                    <iframe src={frame.url} title={frame.title}
+                        style={{ display: "block", width: "100%", height: "78vh", border: 0, borderRadius: 10, background: "var(--bg, #f4f6fb)" }} />
+                </Modal>
             )}
         </Modal>
     );

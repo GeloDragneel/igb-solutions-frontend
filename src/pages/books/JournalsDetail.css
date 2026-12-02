@@ -1,0 +1,25 @@
+/* Journals: clickable rows → document details */
+.jr-row-link {
+    cursor: pointer;
+}
+
+.jr-row-link:hover td {
+    background: color-mix(in srgb, var(--brand, #2563eb) 6%, transparent);
+}
+
+.jr-row-link:focus-visible {
+    outline: 2px solid var(--brand, #2563eb);
+    outline-offset: -2px;
+}
+
+.jr-ref {
+    color: var(--brand, #2563eb);
+    font-weight: 600;
+    text-decoration: underline;
+    text-decoration-color: color-mix(in srgb, var(--brand, #2563eb) 40%, transparent);
+    text-underline-offset: 2px;
+}
+
+.jr-row-link:hover .jr-ref {
+    text-decoration-color: var(--brand, #2563eb);
+}

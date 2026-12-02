@@ -12,10 +12,40 @@ import { useLookups } from "../../context/LookupsContext";
 import { usePeriod } from "../../context/PeriodContext";
 import { AccountForm } from "./ChartOfAccounts";
 import "./ProductUnits.css";
+import "./ProductGallery.css";
+import ProductClassDetails, { classKind, KIND_TAB, emptyExtra, toExtra, validateExtra, extraPayload } from "./ProductClassDetails";
 
 const TABLE_HEIGHT = "calc(100vh - 330px)";
 const num = (n, d = 2) => (Number(n) || 0).toLocaleString("en-PH", { minimumFractionDigits: d, maximumFractionDigits: d });
 const cleanNum = (v) => String(v).replace(/[^\d.]/g, "").replace(/(\..*)\./g, "$1");
+const LIFE_TYPES = [
+  { value: "infinite", label: "Infinite (no expiry)" },
+  { value: "date", label: "Expiration Date" },
+  { value: "duration", label: "Duration (days / months / years)" },
+];
+const LIFE_UNITS = [
+  { value: "days", label: "Day(s)" },
+  { value: "weeks", label: "Week(s)" },
+  { value: "months", label: "Month(s)" },
+  { value: "years", label: "Year(s)" },
+];
+const MAX_IMAGES = 20;
+const MARKUP = 0.30;
+// Item Class "?" popup: what each class is for + sample items (matched by the class name)
+const CLASS_HELP = [
+  [/master/i, "A parent item with sizes / colors under it.", ["T-shirt (S, M, L)", "Shoes (sizes 7–11)", "Paint (colors)"]],
+  [/serial/i, "Kept in inventory and tracked one by one by serial number.", ["Cellphone (IMEI)", "Laptop", "Refrigerator"]],
+  [/non[\s-]*stock/i, "Bought or sold but NOT counted in inventory.", ["Office supplies", "Special-order items", "Packaging used once"]],
+  [/stock/i, "Kept in inventory: quantity on hand and cost are tracked.", ["Canned goods", "Shampoo 200ml", "Cellphone charger"]],
+  [/service/i, "Work you sell – no quantity on hand.", ["Repair service", "Delivery fee", "Consultation"]],
+  [/labor|labour/i, "Hours of work billed to a customer.", ["Installation labor", "Technician hours", "Carpentry work"]],
+  [/assembly|kit|bundle/i, "Made from other items put together.", ["Gift basket", "Computer set", "Meal combo"]],
+  [/activity/i, "Time / activity billed (time tickets).", ["Training session", "Bookkeeping hours", "Site visit"]],
+  [/charge|fee/i, "Extra charges on an invoice.", ["Rush fee", "Service charge", "Shipping"]],
+  [/description/i, "Text only on the invoice – no amount tracked.", ["Notes", "Section headings", "Warranty text"]],
+];
+const helpOf = (name) => CLASS_HELP.find(([re]) => re.test(name || "")) || null;   // suggested price = cost + 30% (+ 12% VAT when the tax type is VAT)
+let imgKey = 0;
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const fmtDateTime = (v) => {
   if (!v) return "—";
@@ -218,11 +248,42 @@ export function ProductForm({ record, opts: optsProp, accounts, defaultName = ""
     output_vat_account: record?.output_vat_account || "",
     minimum_stock: record?.minimum_stock ?? 0,
     reorder_quantity: record?.reorder_quantity ?? 0,
+    life_type: record?.life_type || "infinite",
+    life_date: record?.life_date || "",
+    life_value: record?.life_value ?? "",
+    life_unit: record?.life_unit || "months",
+    // per Item Class (see ProductClassDetails)
+    serial_label: record?.serial_label || "Serial No",
+    warranty_value: record?.warranty_value ?? "",
+    warranty_unit: record?.warranty_unit || "months",
+    service_rate: record?.service_rate || "Per job",
+    service_duration_value: record?.service_duration_value ?? "",
+    service_duration_unit: record?.service_duration_unit || "hours",
   }));
   const [units, setUnits] = useState([]);
+  const [classHelp, setClassHelp] = useState(false);   // Item Class "?" popup
+  const [classProducts, setClassProducts] = useState(null);   // your products → samples per class
+  const loadProducts = useCallback(() => {
+    if (!classProducts) apiFetch("/products").then((l) => setClassProducts(Array.isArray(l) ? l : [])).catch(() => setClassProducts([]));
+  }, [classProducts]);
+  const openClassHelp = () => { setClassHelp(true); loadProducts(); };
+  // the extra tab of the picked Item Class: variants / serial numbers / components / service / inventory
+  const className = opts.item_classes.find((c) => String(c.id) === String(f.item_class_id))?.name || "";
+  const kind = f.item_class_id ? classKind(className) : "";
+  const [extra, setExtra] = useState(emptyExtra);
+  const [extraLoading, setExtraLoading] = useState(!!record);
+  useEffect(() => {
+    if (!record) return;
+    apiFetch(`/products/${record.id}/details`).then((r) => setExtra(toExtra(r))).catch(() => { }).finally(() => setExtraLoading(false));
+  }, [record]);
+  useEffect(() => { if (kind === "assembly") loadProducts(); }, [kind, loadProducts]);
   const [unitsLoading, setUnitsLoading] = useState(!!record);
-  const [image, setImage] = useState(null);     // new File
-  const [preview, setPreview] = useState("");   // object URL
+  // images: [{ key, id (saved; 0 = old single image) | null, file (new) | null, url }] · thumb = key of the thumbnail
+  const [images, setImages] = useState([]);
+  const [thumb, setThumb] = useState(null);
+  const [slide, setSlide] = useState(0);
+  const [tab, setTab] = useState("info");       // info | details | media
+  const [imagesLoading, setImagesLoading] = useState(!!record);
   const [errors, setErrors] = useState({});
   const [saveError, setSaveError] = useState("");
   const [saving, setSaving] = useState(false);
@@ -269,26 +330,91 @@ export function ProductForm({ record, opts: optsProp, accounts, defaultName = ""
       .catch(() => { })
       .finally(() => setUnitsLoading(false));
 
-    let url = "";
-    apiBlob(`/products/${record.id}/image`)
-      .then((blob) => {
-        if (blob.type.startsWith("image/")) {
-          url = URL.createObjectURL(blob);
-          setPreview(url);
-        }
+    let alive = true;
+    const urls = [];
+    apiFetch(`/products/${record.id}/images`)
+      .then(async (list) => {
+        const loaded = await Promise.all((list || []).map(async (im) => {
+          try {
+            const blob = await apiBlob(`/products/${record.id}/images/${im.id}`);
+            if (!blob.type.startsWith("image/")) return null;
+            const url = URL.createObjectURL(blob);
+            urls.push(url);
+            return { key: `s${im.id}`, id: im.id, file: null, url, is_thumbnail: im.is_thumbnail };
+          } catch { return null; }
+        }));
+        if (!alive) return;
+        const ok = loaded.filter(Boolean);
+        setImages(ok);
+        setThumb(ok.find((i) => i.is_thumbnail)?.key || null);
       })
-      .catch(() => { });
-    return () => url && URL.revokeObjectURL(url);
+      .catch(() => { })
+      .finally(() => alive && setImagesLoading(false));
+    return () => { alive = false; urls.forEach((u) => URL.revokeObjectURL(u)); };
   }, [record]);
 
-  const pickImage = (e) => {
+  // Media: one Thumbnail + Slides (the rest of the images, in order)
+  const thumbImg = images.find((i) => i.key === thumb) || null;
+  const slides = images.filter((i) => i.key !== thumb);
+  const okFiles = (files, room) => {
+    const bad = files.find((f) => !f.type.startsWith("image/"));
+    if (bad) { setSaveError(`${bad.name} is not an image.`); return false; }
+    const big = files.find((f) => f.size > 5 * 1024 * 1024);
+    if (big) { setSaveError(`${big.name} is too big (max 5 MB).`); return false; }
+    if (files.length > room) { setSaveError(`Up to ${MAX_IMAGES} images only.`); return false; }
+    setSaveError("");
+    return true;
+  };
+  const toImg = (file) => ({ key: `n${imgKey++}`, id: null, file, url: URL.createObjectURL(file) });
+  const pickThumb = (e) => {
     const file = e.target.files?.[0];
     e.target.value = "";
-    if (!file) return;
-    if (!file.type.startsWith("image/")) return setSaveError("Choose an image file.");
-    if (file.size > 5 * 1024 * 1024) return setSaveError("Image is too big (max 5 MB).");
-    setImage(file);
-    setPreview(URL.createObjectURL(file));
+    if (!file || !okFiles([file], MAX_IMAGES - slides.length)) return;
+    const im = toImg(file);
+    setImages((l) => [im, ...l.filter((i) => i.key !== thumb)]);   // replaces the old thumbnail
+    setThumb(im.key);
+  };
+  const pickSlides = (e) => {
+    const files = [...(e.target.files || [])];
+    e.target.value = "";
+    if (!files.length || !okFiles(files, MAX_IMAGES - images.length)) return;
+    setImages((l) => [...l, ...files.map(toImg)]);
+    setSlide(slides.length);   // show the first new one
+  };
+  const removeImage = (key) => {
+    setImages((l) => l.filter((i) => i.key !== key));
+    if (key === thumb) return setThumb(null);
+    const idx = slides.findIndex((i) => i.key === key);
+    setSlide((s) => Math.max(0, Math.min(s > idx ? s - 1 : s, slides.length - 2)));
+  };
+  const moveSlide = (key, dir) => {
+    const i = slides.findIndex((x) => x.key === key);
+    const j = i + dir;
+    if (i < 0 || j < 0 || j >= slides.length) return;
+    const l = [...slides];
+    [l[i], l[j]] = [l[j], l[i]];
+    setImages(thumbImg ? [thumbImg, ...l] : l);
+    setSlide(j);
+  };
+  const slideAsThumb = (key) => {     // a slide becomes the thumbnail; the old thumbnail goes back to the slides
+    const im = slides.find((i) => i.key === key);
+    if (!im) return;
+    setImages([im, ...images.filter((i) => i.key !== key)]);
+    setThumb(key);
+    setSlide((s) => Math.max(0, Math.min(s, slides.length - 1)));
+  };
+  const cur = slides[Math.min(slide, slides.length - 1)];
+
+  // label under Price: Suggested price (from the cost) · VAT inclusive or not · suggested income
+  const taxName = opts.tax_types.find((t) => String(t.id) === String(f.tax_type_id))?.name || "";
+  const withVat = /vat/i.test(taxName) && !/non|exempt|zero/i.test(taxName);
+  const costOf = (u) => Number(u.cost) || Number(record?.last_unit_cost) || 0;
+  const suggestText = (u) => {
+    const cost = costOf(u);
+    if (cost <= 0) return "";
+    const income = cost * MARKUP;
+    const price = (cost + income) * (withVat ? 1.12 : 1);
+    return `Suggested ${num(price, 2)} (${withVat ? "VAT inclusive" : "no VAT"}) · income ${num(income, 2)}`;
   };
 
   const setUnit = (key, k, v) => setUnits((list) => list.map((u) => (u.key === key ? { ...u, [k]: v } : u)));
@@ -310,7 +436,7 @@ export function ProductForm({ record, opts: optsProp, accounts, defaultName = ""
     } else if (e.key === "ArrowUp") {
       e.preventDefault();
       if (r > 0) focusCell(r - 1, c);
-    } else if (e.key === "ArrowRight" && e.target.selectionStart === e.target.value.length && c < 2) {
+    } else if (e.key === "ArrowRight" && e.target.selectionStart === e.target.value.length && c < 1) {
       e.preventDefault();
       focusCell(r, c + 1);
     } else if (e.key === "ArrowLeft" && e.target.selectionStart === 0 && c > 0) {
@@ -351,8 +477,12 @@ export function ProductForm({ record, opts: optsProp, accounts, defaultName = ""
     if (!f.description.trim()) e.description = "Description is required";
     if (!f.item_class_id) e.item_class_id = "Item Class is required";
     if (units.some((u) => !u.unit_type_id)) e.units = "Choose a unit for every unit row.";
+    if (f.life_type === "date" && !f.life_date) e.life = "Choose the expiration date.";
+    if (f.life_type === "duration" && !(Number(f.life_value) >= 1)) e.life = "Enter how long the item lasts (1 or more).";
     setErrors(e);
     if (Object.keys(e).length) return;
+    const extraError = validateExtra(kind, extra);
+    if (extraError) { setSaveError(extraError); setTab("details"); return; }
 
     // accounts: the default (or the one picked); "NEW ·" ones are added to the chart of accounts first
     const accts = Object.fromEntries(Object.keys(ACCT_DEFAULTS).map((k) => [k, valueOf(k)]));
@@ -402,6 +532,10 @@ export function ProductForm({ record, opts: optsProp, accounts, defaultName = ""
       equivalent_conversion: f.equivalent_conversion === "" ? null : Number(f.equivalent_conversion),
       minimum_stock: Number(f.minimum_stock) || 0,
       reorder_quantity: Number(f.reorder_quantity) || 0,
+      life_type: f.life_type,
+      life_date: f.life_type === "date" ? f.life_date : null,
+      life_value: f.life_type === "duration" ? Number(f.life_value) : null,
+      life_unit: f.life_type === "duration" ? f.life_unit : null,
       units: units.map((u) => ({
         id: u.id,
         unit_type_id: Number(u.unit_type_id),
@@ -409,11 +543,18 @@ export function ProductForm({ record, opts: optsProp, accounts, defaultName = ""
         price: Number(u.price) || 0,
         cost: Number(u.cost) || 0,
       })),
+      ...extraPayload(kind, extra, f),
     };
+
+    // images: kept order (saved ids / "new:N") + thumbnail; new files go as images[]
+    const newFiles = images.filter((i) => i.file);
+    const tok = (i) => (i.file ? `new:${newFiles.indexOf(i)}` : String(i.id));
+    data.image_order = (thumbImg ? [thumbImg, ...slides] : slides).map(tok);
+    data.image_thumb = thumbImg ? tok(thumbImg) : null;
 
     const form = new FormData();
     form.append("data", JSON.stringify(data));
-    if (image) form.append("image", image);
+    newFiles.forEach((i) => form.append("images[]", i.file));
 
     setSaving(true);
     setSaveError("");
@@ -441,7 +582,22 @@ export function ProductForm({ record, opts: optsProp, accounts, defaultName = ""
     >
       {saveError && <div className="alert-error" role="alert">{saveError}</div>}
 
-      <div className="prod-form" style={{ gridTemplateColumns: "minmax(0, 1fr)" }}>
+      <div className="pt-tabs" role="tablist">
+        <button type="button" role="tab" aria-selected={tab === "info"} className={`pt-tab ${tab === "info" ? "is-active" : ""}`} onClick={() => setTab("info")}>Information</button>
+        {KIND_TAB[kind] && (
+          <button type="button" role="tab" aria-selected={tab === "details"} className={`pt-tab ${tab === "details" ? "is-active" : ""}`} onClick={() => setTab("details")}>
+            {KIND_TAB[kind]}
+            {kind === "master" && extra.variants.length > 0 && <span className="pt-count">{extra.variants.length}</span>}
+            {kind === "serial" && extra.serials.length > 0 && <span className="pt-count">{extra.serials.length}</span>}
+            {kind === "assembly" && extra.components.length > 0 && <span className="pt-count">{extra.components.length}</span>}
+          </button>
+        )}
+        <button type="button" role="tab" aria-selected={tab === "media"} className={`pt-tab ${tab === "media" ? "is-active" : ""}`} onClick={() => setTab("media")}>
+          Media {images.length > 0 && <span className="pt-count">{images.length}</span>}
+        </button>
+      </div>
+
+      <div className="prod-form" style={{ gridTemplateColumns: "minmax(0, 1fr)", display: tab === "info" ? undefined : "none" }}>
         {/* ---------- left ---------- */}
         <div className="prod-left">
           <fieldset className="prod-box">
@@ -449,43 +605,75 @@ export function ProductForm({ record, opts: optsProp, accounts, defaultName = ""
             <div className="prod-info">
               <div className="prod-img">
                 <div className="prod-img-view">
-                  {preview ? <img src={preview} alt="Product" /> : <Icon name="fileText" size={40} />}
+                  {imagesLoading ? <span className="sk" style={{ width: "100%", height: "100%" }} />
+                    : thumbImg ? <img src={thumbImg.url} alt="Product" /> : <Icon name="fileText" size={40} />}
                 </div>
                 <label className="btn btn-info btn-sm prod-img-btn">
                   Upload Image
-                  <input type="file" accept="image/*" hidden onChange={pickImage} />
+                  <input type="file" accept="image/*" hidden onChange={pickThumb} />
                 </label>
               </div>
 
               <div className="prod-fields">
-                <Field label="Item ID *" error={errors.item_code}>
-                  <input className="input" value={f.item_code} onChange={(e) => set("item_code", e.target.value)} autoFocus />
-                </Field>
-                <Field label="Description *" error={errors.description}>
-                  <input className="input" value={f.description} onChange={(e) => set("description", e.target.value)} />
-                </Field>
-                <div className="">
-                  <Field label="Barcode">
-                    <input className="input" value={f.upc_sku} onChange={(e) => set("upc_sku", e.target.value)} />
+                <div className="pf-stack">
+                  <div className="pf-row2">
+                    <Field label="Item ID *" error={errors.item_code}>
+                      <input className="input" value={f.item_code} onChange={(e) => set("item_code", e.target.value)} autoFocus />
+                    </Field>
+                    <Field label="Barcode">
+                      <input className="input" value={f.upc_sku} onChange={(e) => set("upc_sku", e.target.value)} />
+                    </Field>
+                  </div>
+                  <Field label="Description *" error={errors.description}>
+                    <input className="input" value={f.description} onChange={(e) => set("description", e.target.value)} />
                   </Field>
-                  <div className="field">
-                    <span className="field-label">Item Class *</span>
-                    <SearchSelect
-                      value={f.item_class_id}
-                      onChange={(v) => set("item_class_id", v)}
-                      options={[{ value: "", label: "— Select —" }, ...opts.item_classes.map((c) => ({ value: String(c.id), label: c.name }))]}
-                      aria-label="Item Class"
-                    />
-                    {errors.item_class_id && <div className="field-error">{errors.item_class_id}</div>}
+                  <div className="pf-row2">
+                    <div className="field">
+                      <span className="field-label pc-label">
+                        Item Class *
+                        <button type="button" className="pc-help" onClick={openClassHelp} title="What is each Item Class?" aria-label="Item Class samples">?</button>
+                      </span>
+                      <SearchSelect
+                        value={f.item_class_id}
+                        onChange={(v) => set("item_class_id", v)}
+                        options={[{ value: "", label: "— Select —" }, ...opts.item_classes.map((c) => ({ value: String(c.id), label: c.name }))]}
+                        aria-label="Item Class"
+                      />
+                      {errors.item_class_id && <div className="field-error">{errors.item_class_id}</div>}
+                      {KIND_TAB[kind] && (
+                        <button type="button" className="pcd-goto" onClick={() => setTab("details")}>Set up {KIND_TAB[kind]} →</button>
+                      )}
+                    </div>
+                    <div className="field">
+                      <span className="field-label">Tax Type</span>
+                      <SearchSelect
+                        value={f.tax_type_id}
+                        onChange={(v) => set("tax_type_id", v)}
+                        options={[{ value: "", label: "— None —" }, ...opts.tax_types.map((t) => ({ value: String(t.id), label: t.name }))]}
+                        aria-label="Tax Type"
+                      />
+                    </div>
                   </div>
                   <div className="field">
-                    <span className="field-label">Tax Type</span>
-                    <SearchSelect
-                      value={f.tax_type_id}
-                      onChange={(v) => set("tax_type_id", v)}
-                      options={[{ value: "", label: "— None —" }, ...opts.tax_types.map((t) => ({ value: String(t.id), label: t.name }))]}
-                      aria-label="Tax Type"
-                    />
+                    <span className="field-label">Item Life</span>
+                    <div className="pl-row">
+                      <div className="pl-type">
+                        <SearchSelect value={f.life_type} onChange={(v) => set("life_type", v || "infinite")} options={LIFE_TYPES} aria-label="Item Life" />
+                      </div>
+                      {f.life_type === "date" && (
+                        <input type="date" className="input pl-date" value={f.life_date} onChange={(e) => set("life_date", e.target.value)} aria-label="Expiration date" />
+                      )}
+                      {f.life_type === "duration" && (
+                        <>
+                          <input className="input ta-right pl-num" inputMode="numeric" placeholder="1" value={f.life_value}
+                            onChange={(e) => set("life_value", e.target.value.replace(/\D/g, "").slice(0, 5))} aria-label="Item life length" />
+                          <div className="pl-unit">
+                            <SearchSelect value={f.life_unit} onChange={(v) => set("life_unit", v || "months")} options={LIFE_UNITS} aria-label="Item life unit" />
+                          </div>
+                        </>
+                      )}
+                    </div>
+                    {errors.life && <div className="field-error">{errors.life}</div>}
                   </div>
                 </div>
               </div>
@@ -500,9 +688,8 @@ export function ProductForm({ record, opts: optsProp, accounts, defaultName = ""
                 <colgroup>
                   <col style={{ width: 40 }} />
                   <col />
-                  <col style={{ width: "17%" }} />
-                  <col style={{ width: "20%" }} />
-                  <col style={{ width: "20%" }} />
+                  <col style={{ width: "22%" }} />
+                  <col style={{ width: "28%" }} />
                   <col style={{ width: 34 }} />
                 </colgroup>
                 <thead>
@@ -511,13 +698,12 @@ export function ProductForm({ record, opts: optsProp, accounts, defaultName = ""
                     <th>Unit</th>
                     <th className="ta-right">Value</th>
                     <th className="ta-right">Price</th>
-                    <th className="ta-right">Cost</th>
                     <th />
                   </tr>
                 </thead>
                 <tbody>
                   {unitsLoading && (
-                    <tr><td colSpan={6}><span className="sk sk-cell" style={{ width: "100%" }} /></td></tr>
+                    <tr><td colSpan={5}><span className="sk sk-cell" style={{ width: "100%" }} /></td></tr>
                   )}
                   {!unitsLoading && units.map((u, r) => (
                     <tr key={u.key} className={r === 0 ? "is-default" : ""}>
@@ -530,7 +716,7 @@ export function ProductForm({ record, opts: optsProp, accounts, defaultName = ""
                           aria-label={`Unit, row ${r + 1}`}
                         />
                       </td>
-                      {["value", "price", "cost"].map((k, c) => (
+                      {["value", "price"].map((k, c) => (
                         <td key={k} className="pu-cell">
                           <input
                             className="pu-input"
@@ -556,7 +742,7 @@ export function ProductForm({ record, opts: optsProp, accounts, defaultName = ""
                   {!unitsLoading && (
                     <tr className="pu-new">
                       <td className="pu-num">+</td>
-                      <td colSpan={5}>
+                      <td colSpan={4}>
                         <button type="button" className="pu-add" onClick={() => addUnitRow(true)}>
                           {units.length ? "Add unit" : "No units yet – click to add the first unit"}
                         </button>
@@ -569,12 +755,126 @@ export function ProductForm({ record, opts: optsProp, accounts, defaultName = ""
             <p className="field-hint" style={{ marginTop: 8 }}>
               ★ = the default unit and price on invoices. <kbd>Enter</kbd> / <kbd>↓</kbd> next row (adds one at the end) · <kbd>↑</kbd> row above · <kbd>←</kbd> <kbd>→</kbd> next cell.
             </p>
+            {units.some((u) => suggestText(u)) && (
+              <div className="pu-suggest-list">
+                {units.filter((u) => suggestText(u)).map((u) => (
+                  <div key={u.key} className="pu-suggest">
+                    <b>{opts.unit_types.find((t) => String(t.id) === String(u.unit_type_id))?.name || "Unit"}</b> · {suggestText(u)}
+                  </div>
+                ))}
+              </div>
+            )}
 
           </fieldset>
         </div>
 
         {/* Accounting Settings are hidden: the default accounts are still filled in and saved (see ACCT_DEFAULTS) */}
       </div>
+
+      {tab === "details" && KIND_TAB[kind] && (
+        <ProductClassDetails kind={kind} className={className} f={f} set={set} extra={extra} setExtra={setExtra}
+          products={classProducts} itemId={record?.id} loading={extraLoading} />
+      )}
+      {tab === "details" && !KIND_TAB[kind] && (
+        <div className="pcd-empty">{className || "This Item Class"} has no extra details. <button type="button" className="btn btn-sm" onClick={() => setTab("info")}>Back to Information</button></div>
+      )}
+
+      {tab === "media" && (
+        <div className="pm-media">
+          {/* ---------- Thumbnail ---------- */}
+          <fieldset className="prod-box">
+            <legend>Thumbnail</legend>
+            <div className="pm-thumb">
+              <div className="pm-thumb-view">
+                {imagesLoading ? <span className="sk" style={{ width: "100%", height: "100%" }} />
+                  : thumbImg ? <img src={thumbImg.url} alt="Thumbnail" />
+                    : <div className="pm-empty"><Icon name="fileText" size={36} /><span>No thumbnail</span></div>}
+              </div>
+              <div className="pm-thumb-btns">
+                <label className="btn btn-info btn-sm">
+                  {thumbImg ? "Change" : "Upload Thumbnail"}
+                  <input type="file" accept="image/*" hidden onChange={pickThumb} />
+                </label>
+                {thumbImg && <button type="button" className="btn btn-sm" onClick={() => removeImage(thumbImg.key)}>Remove</button>}
+              </div>
+              <p className="field-hint">Shown on product lists and invoices.</p>
+            </div>
+          </fieldset>
+
+          {/* ---------- Slides ---------- */}
+          <fieldset className="prod-box">
+            <legend>Slides {slides.length > 0 && <span className="muted">({slides.length})</span>}</legend>
+            <div className="pg-view pm-slide-view">
+              {imagesLoading ? <span className="sk" style={{ width: "100%", height: "100%" }} />
+                : cur ? <img src={cur.url} alt={`Slide ${slide + 1}`} />
+                  : <div className="pm-empty"><Icon name="fileText" size={36} /><span>No slides yet</span></div>}
+              {slides.length > 1 && (
+                <>
+                  <button type="button" className="pg-nav pg-prev" onClick={() => setSlide((s) => (s - 1 + slides.length) % slides.length)} aria-label="Previous slide">‹</button>
+                  <button type="button" className="pg-nav pg-next" onClick={() => setSlide((s) => (s + 1) % slides.length)} aria-label="Next slide">›</button>
+                </>
+              )}
+              {cur && <span className="pg-count">{Math.min(slide, slides.length - 1) + 1} / {slides.length}</span>}
+            </div>
+            {cur && (
+              <div className="pg-tools">
+                <button type="button" className="pg-tool" onClick={() => slideAsThumb(cur.key)} title="Use this slide as the thumbnail">★ Set as thumbnail</button>
+                <button type="button" className="pg-tool" disabled={slide === 0} onClick={() => moveSlide(cur.key, -1)} title="Move left" aria-label="Move left">◀</button>
+                <button type="button" className="pg-tool" disabled={slide >= slides.length - 1} onClick={() => moveSlide(cur.key, 1)} title="Move right" aria-label="Move right">▶</button>
+                <button type="button" className="pg-tool pg-del" onClick={() => removeImage(cur.key)} title="Remove this slide" aria-label="Remove slide"><Icon name="x" size={12} /></button>
+              </div>
+            )}
+            <div className="pg-strip">
+              {slides.map((im, i) => (
+                <button type="button" key={im.key} className={`pg-thumb ${i === slide ? "is-active" : ""}`} onClick={() => setSlide(i)} title={`Slide ${i + 1}`}>
+                  <img src={im.url} alt="" />
+                  <span className="pm-num">{i + 1}</span>
+                </button>
+              ))}
+              <label className="pg-thumb pm-add" title="Add slides">
+                +
+                <input type="file" accept="image/*" multiple hidden onChange={pickSlides} />
+              </label>
+            </div>
+            <p className="field-hint" style={{ marginTop: 6 }}>Up to {MAX_IMAGES} images · 5 MB each. You can pick several files at once.</p>
+          </fieldset>
+        </div>
+      )}
+      {classHelp && (
+        <Modal title="Item Class · samples" onClose={() => setClassHelp(false)} size="lg"
+          footer={<button className="btn" onClick={() => setClassHelp(false)}>Close</button>}>
+          <div className="pc-list">
+            {opts.item_classes.map((c) => {
+              const h = helpOf(c.name);
+              const mine = (classProducts || []).filter((r) => String(r.item_class_id) === String(c.id) || (!r.item_class_id && r.item_class === c.name));
+              const on = String(f.item_class_id) === String(c.id);
+              return (
+                <button type="button" key={c.id} className={`pc-card ${on ? "is-on" : ""}`}
+                  onClick={() => { set("item_class_id", String(c.id)); setClassHelp(false); }} title={`Use ${c.name}`}>
+                  <div className="pc-head">
+                    <b>{c.name}</b>
+                    {on ? <span className="pc-pick">✓ selected</span> : <span className="pc-use">Use this</span>}
+                  </div>
+                  {h && <p className="pc-desc">{h[1]}</p>}
+                  {h && <div className="pc-chips"><small>e.g.</small>{h[2].map((x) => <span key={x} className="pc-chip">{x}</span>)}</div>}
+                  <div className="pc-chips is-mine">
+                    <small>Your products</small>
+                    {!classProducts ? <span className="muted">Loading…</span>
+                      : !mine.length ? <span className="muted">none yet</span>
+                        : (
+                          <>
+                            {mine.slice(0, 5).map((r) => <span key={r.id} className="pc-chip is-mine" title={r.item_code}>{r.description}</span>)}
+                            {mine.length > 5 && <span className="pc-more">+{mine.length - 5} more</span>}
+                          </>
+                        )}
+                  </div>
+                </button>
+              );
+            })}
+            {!opts.item_classes.length && <p className="muted">No item classes yet.</p>}
+          </div>
+        </Modal>
+      )}
     </Modal>
   );
 }
@@ -653,29 +953,48 @@ function PriceHistoryModal({ product, onClose }) {
 
   useEffect(() => {
     apiFetch(`/products/${product.id}/price-history`)
-      .then(setRows)
+      .then((list) => setRows((list || []).filter((r) => Number(r.price) > 0)))   // a 0.00 price isn't a price change
       .catch((e) => setError(e.message || "Couldn't load the price history."));
   }, [product.id]);
 
   return (
-    <Modal title={`Price History · ${product.item_code}`} onClose={onClose} size="sm" footer={<button className="btn" onClick={onClose}>Close</button>}>
+    <Modal title={`Price History · ${product.item_code}`} onClose={onClose} size="lg" footer={<button className="btn" onClick={onClose}>Close</button>}>
       {error && <div className="alert-error" role="alert">{error}</div>}
       <table className="table">
         <thead>
           <tr>
             <th>Date Added</th>
             <th className="ta-right">Price</th>
+            <th className="ta-right" title="Unit price on the latest Purchase Order on or before this date">Cost (PO)</th>
+            <th className="ta-right">Margin</th>
+            <th className="ta-right">Margin %</th>
           </tr>
         </thead>
         <tbody>
           {!rows && !error && Array.from({ length: 3 }).map((_, i) => (
-            <tr key={i}><td colSpan={2}><span className="sk sk-cell" style={{ width: "100%" }} /></td></tr>
+            <tr key={i}><td colSpan={5}><span className="sk sk-cell" style={{ width: "100%" }} /></td></tr>
           ))}
-          {rows && rows.length === 0 && <tr><td colSpan={2} className="empty">No price changes yet.</td></tr>}
+          {rows && rows.length === 0 && <tr><td colSpan={5} className="empty">No price changes yet.</td></tr>}
           {rows?.map((r, i) => (
             <tr key={i}>
               <td>{fmtDateTime(r.date)}</td>
               <td className="ta-right mono">{num(r.price, 4)}</td>
+              <td className="ta-right mono" title={r.po_number ? `${r.po_number} · ${r.po_date}` : "No Purchase Order before this date"}>
+                {r.cost == null ? <span className="muted">—</span> : <>{num(r.cost, 4)}{r.po_number && <small className="muted" style={{ display: "block", fontSize: 11 }}>{r.po_number}</small>}</>}
+              </td>
+              <td className="ta-right mono" style={{ color: r.margin == null ? undefined : r.margin < 0 ? "#b91c1c" : "#15803d", fontWeight: 700 }}>
+                {r.margin == null ? <span className="muted">—</span> : num(r.margin, 4)}
+              </td>
+              <td className="ta-right">
+                {r.margin_pct == null ? <span className="muted">—</span> : (
+                  <span style={{
+                    display: "inline-block", padding: "2px 9px", borderRadius: 999, fontSize: 12, fontWeight: 700,
+                    background: r.margin_pct < 0 ? "rgba(220,38,38,.12)" : "rgba(22,163,74,.12)", color: r.margin_pct < 0 ? "#b91c1c" : "#15803d"
+                  }}>
+                    {num(r.margin_pct, 2)}%
+                  </span>
+                )}
+              </td>
             </tr>
           ))}
         </tbody>

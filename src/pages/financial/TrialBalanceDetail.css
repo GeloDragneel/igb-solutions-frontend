@@ -1,0 +1,48 @@
+/* Trial Balance: amounts open the account details; documents open their page */
+.tb-amt {
+    border: 0;
+    background: none;
+    padding: 0;
+    font: inherit;
+    color: var(--brand, #2563eb);
+    cursor: pointer;
+    text-decoration: underline;
+    text-decoration-color: color-mix(in srgb, var(--brand, #2563eb) 35%, transparent);
+    text-underline-offset: 2px;
+}
+
+.tb-amt:hover {
+    text-decoration-color: var(--brand, #2563eb);
+}
+
+.tb-amt:focus-visible {
+    outline: 2px solid var(--brand, #2563eb);
+    outline-offset: 2px;
+    border-radius: 3px;
+}
+
+.tb-doc-link {
+    cursor: pointer;
+}
+
+.tb-doc-link:hover td {
+    background: color-mix(in srgb, var(--brand, #2563eb) 6%, transparent);
+}
+
+.tb-doc-link:focus-visible {
+    outline: 2px solid var(--brand, #2563eb);
+    outline-offset: -2px;
+}
+
+.tb-ref {
+    color: var(--brand, #2563eb);
+    font-weight: 600;
+    text-decoration: underline;
+    text-decoration-color: color-mix(in srgb, var(--brand, #2563eb) 40%, transparent);
+    text-underline-offset: 2px;
+}
+
+/* the "Not balanced" note sits above the table */
+.tb-off {
+    margin: 0 0 10px;
+}

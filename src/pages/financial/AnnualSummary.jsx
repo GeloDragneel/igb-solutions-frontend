@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useState } from "react";
-import { useLocation, useNavigate } from "react-router-dom";
 import SearchSelect from "../../components/SearchSelect";
 import Modal from "../../components/Modal";
 import { useAuth, apiFetch } from "../../context/AuthContext";
 import { usePeriod } from "../../context/PeriodContext";
 import { downloadCSV } from "../../utils/format";
+import "./AnnualSummaryDetail.css";
 
 const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const n2 = (v) => (Number(v) || 0).toLocaleString("en-PH", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -14,14 +14,24 @@ const monthLabel = (m, multiYear) => {
     return multiYear ? `${MON[Number(mm) - 1]} ${y.slice(2)}` : MON[Number(mm) - 1];
 };
 
+// a document → its details in a popup (/view pages); General Journal has no detail page
+const docUrl = (d) => {
+    const ref = encodeURIComponent(d?.ref || "");
+    const m = String(d?.module || "");
+    if (!d?.ref) return null;
+    if (m === "Sales") return `/view/sales/${ref}`;
+    if (m === "Purchases") return `/view/purchases/${ref}`;
+    if (m === "Expenses") return `/view/expenses/${ref}`;
+    if (m === "Receive Inventory") return `/view/inventory/receive/${ref}`;
+    return null;
+};
+
 /* =========================================================
    Financial Reports → Annual Summary
    ========================================================= */
 export default function AnnualSummary() {
     const { user } = useAuth();
     const { to: pTo } = usePeriod();
-    const navigate = useNavigate();
-    const location = useLocation();
 
     const thisYear = new Date().getFullYear();
     const years = Array.from({ length: 10 }, (_, i) => String(thisYear - i));
@@ -159,21 +169,21 @@ export default function AnnualSummary() {
             </div>
 
             {cell && (
-                <CellDocs
-                    cell={cell}
-                    branch={branch}
-                    onClose={() => setCell(null)}
-                    onOpenSale={(no) => navigate(`/task/sales/${encodeURIComponent(no)}`, { state: { from: location.pathname } })}
-                />
+                <CellDocs cell={cell} branch={branch} onClose={() => setCell(null)} />
             )}
         </section>
     );
 }
 
 /* ---------- documents behind one cell (loaded on click) ---------- */
-function CellDocs({ cell, branch, onClose, onOpenSale }) {
+function CellDocs({ cell, branch, onClose }) {
     const [docs, setDocs] = useState(null);
     const [error, setError] = useState("");
+    const [frame, setFrame] = useState(null);         // { title, url } the document in a popup
+    const open = (d) => {
+        const url = docUrl(d);
+        if (url) setFrame({ title: `${d.module} · ${d.document_no || d.ref}`, url });
+    };
 
     useEffect(() => {
         const qs = new URLSearchParams({ type: cell.type, month: cell.month, branch, ...(cell.account ? { account: cell.account } : {}) });
@@ -183,45 +193,51 @@ function CellDocs({ cell, branch, onClose, onOpenSale }) {
     }, [cell, branch]);
 
     return (
-        <Modal title={cell.title} onClose={onClose} size="xl" footer={<button className="btn" onClick={onClose}>Close</button>}>
-            {error && <div className="alert-error" role="alert">{error}</div>}
-            <div className="table-scroll" style={{ maxHeight: "60vh" }}>
-                <table className="table">
-                    <thead>
-                        <tr>
-                            <th>Customer / Vendor Name</th>
-                            <th>Reference</th>
-                            <th>Document No</th>
-                            <th>Date</th>
-                            <th>Declared Month</th>
-                            <th>Module</th>
-                            <th className="ta-right">Total</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        {!docs && !error &&
-                            Array.from({ length: 6 }).map((_, i) => (
-                                <tr key={i}>{Array.from({ length: 7 }).map((__, c) => <td key={c}><span className="sk sk-cell" style={{ width: "70%" }} /></td>)}</tr>
-                            ))}
-                        {docs && docs.length === 0 && <tr><td colSpan={7} className="empty">No documents.</td></tr>}
-                        {docs?.map((d, i) => (
-                            <tr key={i}>
-                                <td>{d.name}</td>
-                                <td className="mono">
-                                    {d.open === "sales"
-                                        ? <button type="button" className="gl-ref" onClick={() => onOpenSale(d.ref)}>{d.ref}</button>
-                                        : d.ref}
-                                </td>
-                                <td>{d.document_no}</td>
-                                <td>{d.date}</td>
-                                <td>{d.declared_month}</td>
-                                <td>{d.module}</td>
-                                <td className="ta-right mono">{n2(d.total)}</td>
+        <>
+            <Modal title={cell.title} onClose={onClose} size="xxlg" footer={<button className="btn" onClick={onClose}>Close</button>}>
+                {error && <div className="alert-error" role="alert">{error}</div>}
+                <div className="table-scroll" style={{ maxHeight: "60vh" }}>
+                    <table className="table">
+                        <thead>
+                            <tr>
+                                <th>Customer / Vendor Name</th>
+                                <th>Reference</th>
+                                <th>Document No</th>
+                                <th>Date</th>
+                                <th>Declared Month</th>
+                                <th>Module</th>
+                                <th className="ta-right">Total</th>
                             </tr>
-                        ))}
-                    </tbody>
-                </table>
-            </div>
-        </Modal>
+                        </thead>
+                        <tbody>
+                            {!docs && !error &&
+                                Array.from({ length: 6 }).map((_, i) => (
+                                    <tr key={i}>{Array.from({ length: 7 }).map((__, c) => <td key={c}><span className="sk sk-cell" style={{ width: "70%" }} /></td>)}</tr>
+                                ))}
+                            {docs && docs.length === 0 && <tr><td colSpan={7} className="empty">No documents.</td></tr>}
+                            {docs?.map((d, i) => (
+                                <tr key={i}
+                                    {...(docUrl(d) ? { className: "asd-row", tabIndex: 0, title: "Open details", onClick: () => open(d), onKeyDown: (e) => e.key === "Enter" && open(d) } : {})}>
+                                    <td>{d.name}</td>
+                                    <td className="mono">{docUrl(d) ? <span className="asd-ref">{d.ref}</span> : d.ref}</td>
+                                    <td>{d.document_no}</td>
+                                    <td>{d.date}</td>
+                                    <td>{d.declared_month}</td>
+                                    <td>{d.module}</td>
+                                    <td className="ta-right mono">{n2(d.total)}</td>
+                                </tr>
+                            ))}
+                        </tbody>
+                    </table>
+                </div>
+            </Modal>
+
+            {frame && (
+                <Modal title={frame.title} onClose={() => setFrame(null)} size="xxlg">
+                    <iframe src={frame.url} title={frame.title}
+                        style={{ display: "block", width: "100%", height: "78vh", border: 0, borderRadius: 10, background: "var(--bg, #f4f6fb)" }} />
+                </Modal>
+            )}
+        </>
     );
 }

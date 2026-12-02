@@ -8,6 +8,7 @@ import { ContactForm } from "../../setup/Contacts";
 import ConfirmDialog from "../../../components/ConfirmDialog";
 import { useToast } from "../../../components/Toast";
 import Icon from "../../../components/Icons";
+import TransImages, { commitTransFiles } from "../../../components/TransImages";
 import Modal, { Field } from "../../../components/Modal";
 import Badge from "../../../components/Badge";
 import SearchSelect from "../../../components/SearchSelect";
@@ -15,11 +16,12 @@ import { apiFetch, apiBlob, apiForm, apiUpload, useAuth } from "../../../context
 import { usePeriod } from "../../../context/PeriodContext";
 import { auditTone } from "../Purchases";
 import { ProductForm } from "../../setup/Product";
+import { AccountForm } from "../../setup/ChartOfAccounts";
 
 /* =========================================================
    Lists for this page (vendors, items, purchase order accounts, ATC ...)
    Same shape as the Sales lookups. Kept 10 minutes per account.
-   ========================================================= */
+========================================================= */
 const LK_MAX_AGE = 10 * 60 * 1000;
 const lkCache = { key: null, at: 0, data: null };
 
@@ -62,7 +64,7 @@ function useLookups() {
 }
 /* =========================================================
    Helpers
-   ========================================================= */
+========================================================= */
 
 const CURRENCY_OPTS = ["PHP", "USD", "EUR", "JPY"].map((c) => ({ value: c, label: c }));
 const AUDITOR_DESIGNATIONS = [5, 10];
@@ -78,13 +80,26 @@ const num4 = (n) => (Number(n) || 0).toLocaleString("en-PH", { minimumFractionDi
 const cleanNum = (v) => String(v).replace(/[^\d.]/g, "").replace(/(\..*)\./g, "$1");
 const today = () => new Date().toISOString().slice(0, 10);
 
-const vatTypeOf = (taxName) => {
-    const t = String(taxName || "").toLowerCase();
-    if (t.includes("exempt")) return "exempt";
-    if (t.includes("zero")) return "zero";
-    if (t.includes("non")) return "nonvat";
-    return "vatable";
+// item Tax Type (m_tax_type name) → the amount columns it uses
+// VAT → Net of VAT · NonVAT → Non VAT · VAT Exempt → VAT Exempt · Zero Rated → Zero Rated
+// VAT/VAT Exempt · VAT/Zero Rated · VAT/VAT Exempt/Zero Rated → those columns · none → Net of VAT
+const ALL_TAX_TYPES = ["vatable", "exempt", "nonvat", "zero"];
+const allowedTaxTypes = (taxName) => {
+    const parts = String(taxName || "").toLowerCase().split("/").map((x) => x.trim()).filter(Boolean);
+    if (!parts.length) return ALL_TAX_TYPES;
+    const out = [];
+    for (const p of parts) {
+        const v = p.includes("non") ? "nonvat" : p.includes("exempt") ? "exempt" : p.includes("zero") ? "zero" : "vatable";
+        if (!out.includes(v)) out.push(v);
+    }
+    return ALL_TAX_TYPES.filter((v) => out.includes(v));
 };
+// amount column of a line: Net of VAT when the Tax Type has VAT (or none), else its only type
+const vatTypeOf = (taxName) => {
+    const ok = allowedTaxTypes(taxName);
+    return ok.includes("vatable") ? "vatable" : ok[0];
+};
+const TAX_TYPES = ALL_TAX_TYPES;
 
 const vatTypeOfLine = (l) =>
     Number(l.vat_exempt) > 0 ? "exempt" : Number(l.zero_rated) > 0 ? "zero" : Number(l.non_vat) > 0 ? "nonvat" : "vatable";
@@ -97,7 +112,7 @@ const vatTypeOfAccount = (name) => {
     return "vatable";
 };
 
-const blankLine = () => ({ itemId: "", unitTypeId: null, qty: 1, price: 0, discount: 0, vatType: "vatable", accountCode: "" });
+const blankLine = () => ({ itemId: "", unitTypeId: null, qty: 1, price: 0, discount: 0, vatType: "vatable", taxTypeId: "", accountCode: "" });
 
 function lineCalc(l) {
     const gross = r4((Number(l.qty) || 0) * (Number(l.price) || 0));
@@ -136,8 +151,9 @@ function invoiceCalc(f, atcList) {
 }
 
 const GRID_COLS = [
-    { key: "itemId", label: "Item ID", width: "13%", type: "item", required: true },
-    { key: "accountCode", label: "Accounts", width: "16%", type: "select", required: true },
+    { key: "itemId", label: "Item ID", width: "12%", type: "item", required: true },
+    { key: "accountCode", label: "Accounts", width: "13%", type: "select", required: true },
+    { key: "taxTypeId", label: "Tax Type", width: "9%", type: "tax" },
     { key: "qty", label: "Qty", width: "5%", type: "num" },
     { key: "price", label: "Price", width: "8%", type: "num", required: true },
     { key: "total", label: "Total", width: "8%", type: "calc" },
@@ -224,7 +240,7 @@ export default function PurchaseOrderDetail() {
 
 /* =========================================================
    Form
-   ========================================================= */
+========================================================= */
 function InvoiceForm({ lookups, setLookups, data, onReload }) {
     const navigate = useNavigate();
     const location = useLocation();
@@ -300,7 +316,7 @@ function InvoiceForm({ lookups, setLookups, data, onReload }) {
                         qty: Number(l.quantity) || 0,
                         price: Number(l.unit_price) || 0,
                         discount: Number(l.discount_amount) || 0,
-                        vatType: vatTypeOfLine(l),
+                        vatType: TAX_TYPES.includes(l.vat_type) ? l.vat_type : vatTypeOfLine(l),
                         accountCode: l.account_code || "",
                     }))
                     : [blankLine()],
@@ -348,8 +364,57 @@ function InvoiceForm({ lookups, setLookups, data, onReload }) {
     const [atcVTOpen, setAtcVTOpen] = useState(() => !!f.atcVtId);
     const [atcITOpen, setAtcITOpen] = useState(() => !!f.atcItId);
     const fileRef = useRef(null);
+    // Attachment: files added / removed, saved on ADD / UPDATE
+    const [newImages, setNewImages] = useState([]);
+    const [removedFiles, setRemovedFiles] = useState([]);
+    const [filesVer, setFilesVer] = useState(0);
+    useEffect(() => { setNewImages([]); setRemovedFiles([]); }, [f.id]);   // another record opened
+    const saveFiles = async (id) => {
+        if (!newImages.length && !removedFiles.length) return;
+        try {
+            await commitTransFiles("purchase-orders", id, newImages, removedFiles);
+        } catch (err) {
+            notify(`Saved, but the attachment failed: ${err.message}`, "error");
+        }
+        setNewImages([]);
+        setRemovedFiles([]);
+        setFilesVer((v) => v + 1);
+    };
 
     const set = (k, v) => setF((x) => ({ ...x, [k]: v }));
+    // Tax Type list = Setup → Products (GET /products-lookups → tax_types: NonVAT, VAT, VAT Exempt, VAT/VAT Exempt, …)
+    const [taxTypes, setTaxTypes] = useState([]);
+    useEffect(() => { apiFetch("/products-lookups").then((o) => setTaxTypes(o?.tax_types || [])).catch(() => { }); }, []);
+    const taxName = (id) => taxTypes.find((t) => String(t.id) === String(id))?.name || "";
+    // the item's Tax Type id (tax_type_id, else found by its name)
+    const itemTaxId = (item) => {
+        if (!item) return "";
+        if (item.tax_type_id) return String(item.tax_type_id);
+        return String(taxTypes.find((t) => String(t.name).toLowerCase() === String(item.tax_type || "").toLowerCase())?.id || "");
+    };
+    const lineTaxId = (l) => l.taxTypeId || itemTaxId(itemsById[l.itemId]);
+
+    // Discount Type = Setup → Discount List (GET /discount-list: description · value %)
+    const [discounts, setDiscounts] = useState([]);
+    const loadDiscounts = () => apiFetch("/discount-list").then((r) => { const list = Array.isArray(r) ? r : []; setDiscounts(list); return list; });
+    useEffect(() => { loadDiscounts().catch(() => { }); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+    const [newDiscount, setNewDiscount] = useState(null);   // "+ New Discount" from the Discount Type dropdown (typed text)
+    const rateOf = (id) => {
+        const d = discounts.find((x) => String(x.id) === String(id));
+        return d ? (Number(d.value) || 0) / 100 : 0;
+    };
+    const discountRate = rateOf(f.discountTypeId);
+    // line discount = line amount before discount (net of VAT, like the old SubTotal) × rate
+    const discountFor = (l, rate) => {
+        if (!(rate > 0) || !l.itemId) return 0;
+        const c = lineCalc({ ...l, discount: 0 });
+        return r4((c.netOfVat + c.vatExempt + c.nonVat + c.zeroRated) * rate);
+    };
+    const pickDiscount = (id) => {
+        const rate = rateOf(id);
+        setF((x) => ({ ...x, discountTypeId: id, lines: x.lines.map((l) => ({ ...l, discount: discountFor(l, rate) })) }));
+    };
+
     const setLine = (i, patch) => setF((x) => ({ ...x, lines: x.lines.map((l, idx) => (idx === i ? { ...l, ...patch } : l)) }));
 
     const locked = /VOID|CANCEL|CLOSED/i.test(f.status) || !!pendingTicket || (scanMode && scanStatus !== 0 && scanStatus !== 4);
@@ -435,6 +500,8 @@ function InvoiceForm({ lookups, setLookups, data, onReload }) {
     ];
     const itemOpts = lookups.items.map((i) => ({ value: String(i.id), label: `${i.description}` }));
     const accountOpts = salesAccounts.map((a) => ({ value: a.account_code, label: `${a.account_code} - ${a.account_name}` }));
+    // "+ New Account" from an Accounts dropdown: row null = the header Accounts · a number = that line
+    const [newAccount, setNewAccount] = useState(null);
     const debitOpts = [
         { value: "", label: "— None —" },
         ...lookups.accounts
@@ -457,9 +524,11 @@ function InvoiceForm({ lookups, setLookups, data, onReload }) {
     ];
 
     /* ---------- lines ---------- */
+    // amount column of a line: an Exempt / Zero / Non-VAT account decides, else the line's Tax Type (mixed → Net of VAT)
     const vatTypeForAccount = (code, fallback) => {
         const acc = salesAccounts.find((a) => a.account_code === code);
-        return acc ? vatTypeOfAccount(acc.account_name) : fallback;
+        const byAccount = acc ? vatTypeOfAccount(acc.account_name) : "vatable";
+        return byAccount !== "vatable" ? byAccount : fallback;
     };
 
     const applyItem = (i, item) => {
@@ -469,6 +538,7 @@ function InvoiceForm({ lookups, setLookups, data, onReload }) {
             unitTypeId: item.unit_type_id,
             price: Number(item.price) || 0,
             accountCode,
+            taxTypeId: itemTaxId(item), // default = the item's Tax Type
             vatType: vatTypeForAccount(accountCode, vatTypeOf(item.tax_type)),
         });
     };
@@ -480,8 +550,12 @@ function InvoiceForm({ lookups, setLookups, data, onReload }) {
     };
 
     const changeLine = (i, patch) => {
-        if ("accountCode" in patch) {
-            patch = { ...patch, vatType: vatTypeForAccount(patch.accountCode, f.lines[i]?.vatType || "vatable") };
+        const line = f.lines[i] || {};
+        if ("taxTypeId" in patch || "accountCode" in patch) {
+            const code = "accountCode" in patch ? patch.accountCode : line.accountCode;
+            const tid = "taxTypeId" in patch ? patch.taxTypeId : lineTaxId(line);
+            const byTax = tid ? vatTypeOf(taxName(tid)) : vatTypeOf(itemsById[line.itemId]?.tax_type);
+            patch = { ...patch, vatType: vatTypeForAccount(code, byTax) };
         }
         setLine(i, patch);
     };
@@ -574,6 +648,7 @@ function InvoiceForm({ lookups, setLookups, data, onReload }) {
         setSaving(true);
         try {
             const res = await apiFetch("/purchase-orders", { method: "POST", body: JSON.stringify(review) });
+            await saveFiles(res.id);
             if (pendingFile) {
                 try {
                     await apiUpload(`/purchase-orders/${res.id}/attachment`, pendingFile);
@@ -599,6 +674,7 @@ function InvoiceForm({ lookups, setLookups, data, onReload }) {
         if (pendingFile) form.append("attachment", pendingFile);
 
         const res = await apiForm(`/purchase-orders/${f.id}/ticket`, form);
+        if (ticket.action === "EDIT") await saveFiles(f.id);
         notify(`${res.message} (${res.ticket_no}) – waiting for admin approval`);
         setTicket(null);
         setPendingFile(null);
@@ -769,38 +845,43 @@ function InvoiceForm({ lookups, setLookups, data, onReload }) {
                                     <Row label="Delivery Method">{termSelect("delivery_methods", "deliveryMethodId", "Delivery Method")}</Row>
                                     <Row label="Accounts" required error={errors.accountCode}>
                                         <div className={err("accountCode")}>
-                                            <SearchSelect value={f.accountCode} onChange={(v) => set("accountCode", v)} options={debitOpts} aria-label="Accounts" />
+                                            <SearchSelect value={f.accountCode} onChange={(v) => set("accountCode", v)} options={debitOpts} aria-label="Accounts"
+                                                onAddNew={(typed) => setNewAccount({ row: null, name: typed || "" })} addNewLabel="New Account" />
                                         </div>
                                     </Row>
                                     <Row label="Attachment" as="div">
-                                        <div className="inv-file">
-                                            {!scan && (
-                                                <button type="button" className="inv-file-btn" onClick={() => fileRef.current?.click()}>Browse</button>
-                                            )}
-                                            {hasAttachment ? (
-                                                <button type="button" className="inv-file-name inv-file-link" onClick={() => setShowAttachment(true)} title="View attachment">
-                                                    {attachmentName}
+                                        {scan ? (
+                                            <div className="inv-file">
+                                                {!scan && (
+                                                    <button type="button" className="inv-file-btn" onClick={() => fileRef.current?.click()}>Browse</button>
+                                                )}
+                                                {hasAttachment ? (
+                                                    <button type="button" className="inv-file-name inv-file-link" onClick={() => setShowAttachment(true)} title="View attachment">
+                                                        {attachmentName}
+                                                    </button>
+                                                ) : (
+                                                    <span className="inv-file-name">No file chosen</span>
+                                                )}
+                                                {pendingFile && (
+                                                    <button type="button" className="inv-icon danger" onClick={() => setPendingFile(null)} aria-label="Remove new file">
+                                                        <Icon name="x" size={16} />
+                                                    </button>
+                                                )}
+                                                <button
+                                                    type="button"
+                                                    className="inv-icon"
+                                                    onClick={() => setShowAttachment(true)}
+                                                    disabled={!hasAttachment}
+                                                    aria-label="View attachment"
+                                                    title={hasAttachment ? "View attachment" : "No attachment"}
+                                                >
+                                                    <Icon name="fileText" size={16} />
                                                 </button>
-                                            ) : (
-                                                <span className="inv-file-name">No file chosen</span>
-                                            )}
-                                            {pendingFile && (
-                                                <button type="button" className="inv-icon danger" onClick={() => setPendingFile(null)} aria-label="Remove new file">
-                                                    <Icon name="x" size={16} />
-                                                </button>
-                                            )}
-                                            <button
-                                                type="button"
-                                                className="inv-icon"
-                                                onClick={() => setShowAttachment(true)}
-                                                disabled={!hasAttachment}
-                                                aria-label="View attachment"
-                                                title={hasAttachment ? "View attachment" : "No attachment"}
-                                            >
-                                                <Icon name="fileText" size={16} />
-                                            </button>
-                                            <input ref={fileRef} type="file" hidden accept=".pdf,.doc,.docx,.xls,.xlsx,image/*" onChange={onPickFile} />
-                                        </div>
+                                                <input ref={fileRef} type="file" hidden accept=".pdf,.doc,.docx,.xls,.xlsx,image/*" onChange={onPickFile} />
+                                            </div>
+                                        ) : (
+                                            <TransImages key={`${f.id || "new"}-${filesVer}`} module="purchase-orders" transId={f.id || null} pending={newImages} setPending={setNewImages} removed={removedFiles} setRemoved={setRemovedFiles} />
+                                        )}
                                     </Row>
                                 </div>
                             </div>
@@ -813,10 +894,13 @@ function InvoiceForm({ lookups, setLookups, data, onReload }) {
                                     itemOpts={itemOpts}
                                     accountOpts={accountOpts}
                                     onChange={changeLine}
+                                    taxOpts={[{ value: "", label: "— None —" }, ...taxTypes.map((t) => ({ value: String(t.id), label: t.name }))]}
+                                    lineTaxId={lineTaxId}
                                     onAddRow={addItem}
                                     onRemove={removeItem}
                                     onItemPick={pickItem}
                                     onNewItem={(row, typed) => setNewItem({ row, name: typed })}
+                                    onNewAccount={(row, typed) => setNewAccount({ row, name: typed || "" })}
                                 />
                                 {(errors.lines || Object.keys(errors).some((k) => k.startsWith("line") && errors[k])) && (
                                     <div className="field-error inv-line-errors">
@@ -1053,6 +1137,27 @@ function InvoiceForm({ lookups, setLookups, data, onReload }) {
                 />
             )}
 
+            {newAccount && (
+                <NewAccountPopup
+                    name={newAccount.name}
+                    current={newAccount.row === null ? f.accountCode : f.lines[newAccount.row]?.accountCode}
+                    prefix={newAccount.row === null ? "2" : "5"}
+                    onClose={() => setNewAccount(null)}
+                    onAdded={(acc) => {
+                        // shows in the account dropdowns right away, and is picked where it was added
+                        const row = { account_code: acc.code, account_name: acc.name, root_name: acc.parent || "1" };
+                        setLookups((lk) => ({
+                            ...lk,
+                            accounts: [...(lk.accounts || []), row],
+                            ...(newAccount.row !== null ? { sales_accounts: [...(lk.sales_accounts || []), row] } : {}),
+                        }));
+                        if (newAccount.row === null) set("accountCode", acc.code);
+                        else changeLine(newAccount.row, { accountCode: acc.code });
+                        setNewAccount(null);
+                    }}
+                />
+            )}
+
             {newItem && (
                 <ProductForm
                     record={null}
@@ -1129,7 +1234,7 @@ function InvoiceForm({ lookups, setLookups, data, onReload }) {
 /* =========================================================
    Spreadsheet grid
    ========================================================= */
-function InvoiceGrid({ lines, errors, itemsById, itemOpts, accountOpts, onChange, onAddRow, onRemove, onItemPick, onNewItem }) {
+function InvoiceGrid({ lines, errors, itemsById, itemOpts, accountOpts, taxOpts = [], lineTaxId = () => "", onChange, onAddRow, onRemove, onItemPick, onNewItem, onNewAccount }) {
     const wrap = useRef(null);
 
     const focusCell = (r, c) =>
@@ -1172,6 +1277,19 @@ function InvoiceGrid({ lines, errors, itemsById, itemOpts, accountOpts, onChange
     };
 
     const calcs = lines.map(lineCalc);
+
+    // Net of VAT / VAT Exempt / Non VAT / Zero Rated: show only the columns of the lines' Tax Types (default Net of VAT)
+    const AMT = { netOfVat: "vatable", vatExempt: "exempt", nonVat: "nonvat", zeroRated: "zero" };
+    const shownTypes = new Set();
+    lines.forEach((l) => {
+        if (!l.itemId) return;
+        const tid = lineTaxId(l);
+        const name = tid ? taxOpts.find((o) => o.value === tid)?.label || "" : "";
+        if (name) allowedTaxTypes(name).forEach((t) => shownTypes.add(t));
+        shownTypes.add(l.vatType || "vatable");          // never hide a column that has an amount
+    });
+    if (!shownTypes.size) shownTypes.add("vatable");
+    const vis = (col) => !AMT[col.key] || shownTypes.has(AMT[col.key]);
     const sum = (k) => calcs.reduce((n, x) => n + (x[k] || 0), 0);
     const qtyTotal = lines.reduce((n, l) => n + (Number(l.qty) || 0), 0);
 
@@ -1188,13 +1306,13 @@ function InvoiceGrid({ lines, errors, itemsById, itemOpts, accountOpts, onChange
                 <table className="xl">
                     <colgroup>
                         <col style={{ width: "3%" }} />
-                        {GRID_COLS.map((c) => <col key={c.key} style={{ width: c.width }} />)}
+                        {GRID_COLS.filter(vis).map((c) => <col key={c.key} style={{ width: c.width }} />)}
                         <col style={{ width: "3.5%" }} />
                     </colgroup>
                     <thead>
                         <tr>
                             <th className="xl-rownum">#</th>
-                            {GRID_COLS.map((c) => (
+                            {GRID_COLS.filter(vis).map((c) => (
                                 <th key={c.key} className={c.type === "num" || c.type === "calc" ? "ta-right" : ""} title={c.label}>
                                     {c.label}
                                     {c.required && <span className="required-mark"> *</span>}
@@ -1212,6 +1330,7 @@ function InvoiceGrid({ lines, errors, itemsById, itemOpts, accountOpts, onChange
                                 <tr key={r} className={errors[`line${r}`] ? "bad-row" : ""}>
                                     <td className="xl-rownum">{r + 1}</td>
                                     {GRID_COLS.map((col, c) => {
+                                        if (!vis(col)) return null;
                                         if (col.type === "calc") {
                                             return <td key={col.key} className="xl-ro">{num4(calc[col.key])}</td>;
                                         }
@@ -1232,6 +1351,23 @@ function InvoiceGrid({ lines, errors, itemsById, itemOpts, accountOpts, onChange
                                                 </td>
                                             );
                                         }
+                                        if (col.type === "tax") {
+                                            // same Tax Type list as Setup → Products · default = the item's Tax Type
+                                            const tid = lineTaxId(l);
+                                            return (
+                                                <td key={col.key} title={taxOpts.find((o) => o.value === tid)?.label || ""}>
+                                                    <SearchSelect
+                                                        variant="cell"
+                                                        value={tid}
+                                                        onChange={(v) => onChange(r, { taxTypeId: v })}
+                                                        options={taxOpts}
+                                                        placeholder="— None —"
+                                                        searchPlaceholder="Search tax type..."
+                                                        {...cellProps(r, c)}
+                                                    />
+                                                </td>
+                                            );
+                                        }
                                         if (col.type === "select") {
                                             return (
                                                 <td key={col.key} title={accountLabel}>
@@ -1240,6 +1376,8 @@ function InvoiceGrid({ lines, errors, itemsById, itemOpts, accountOpts, onChange
                                                         value={l.accountCode}
                                                         onChange={(v) => onChange(r, { accountCode: v })}
                                                         options={accountOpts}
+                                                        onAddNew={onNewAccount ? (typed) => onNewAccount(r, typed) : undefined}
+                                                        addNewLabel="New Account"
                                                         placeholder="Select account"
                                                         searchPlaceholder="Search account..."
                                                         {...cellProps(r, c)}
@@ -1275,7 +1413,7 @@ function InvoiceGrid({ lines, errors, itemsById, itemOpts, accountOpts, onChange
                                     <Icon name="plus" size={15} />
                                 </button>
                             </td>
-                            {GRID_COLS.map((col) => {
+                            {GRID_COLS.filter(vis).map((col) => {
                                 let v = "";
                                 if (col.key === "itemId") v = `${lines.filter((l) => l.itemId).length} item(s)`;
                                 else if (col.key === "qty") v = qtyTotal;
@@ -1470,7 +1608,7 @@ function AttachmentPanel({ invoiceId, scanId, localFile, name, title, onClose })
 /* =========================================================
    Split layout: file preview on the right
    (scanned receipt, or the invoice attachment for auditors)
-   ========================================================= */
+========================================================= */
 function ScanFrame({ src, name }) {
     const [url, setUrl] = useState("");
     const [type, setType] = useState("");
@@ -1563,7 +1701,7 @@ function TransferMenu({ onPick, disabled }) {
 
 /* =========================================================
    Loading placeholder
-   ========================================================= */
+========================================================= */
 function InvoiceSkeleton() {
     const SkField = () => (
         <div className="sk-row">
@@ -1964,7 +2102,7 @@ export function TicketViewModal({ ticketNo, onClose }) {
 }
 /* =========================================================
    Reason popup (INVALID / PARTIAL INVALID)
-   ========================================================= */
+========================================================= */
 function ReasonModal({ title, onClose, onSubmit }) {
     const [reason, setReason] = useState("");
     const [error, setError] = useState("");
@@ -2000,7 +2138,7 @@ function ReasonModal({ title, onClose, onSubmit }) {
    Email: sent by the server with the PDF attached, to every address typed.
    Chat apps: a download link of the PDF (valid 7 days) is made once; each app opens with the message,
    where you pick one or more contacts. WeChat has no web link → the link is copied, paste it in WeChat.
-   ========================================================= */
+========================================================= */
 const SEND_APPS = [
     { key: "email", label: "Email", color: "#2563eb" },
     { key: "viber", label: "Viber", color: "#7360f2" },
@@ -2292,7 +2430,7 @@ function SendPoModal({ poNumber, vendorId, label, vendor, vendorEmail, pdf, onCl
 
 /* =========================================================
    PO logs: Force Close history – PO qty vs received qty per item
-   ========================================================= */
+========================================================= */
 const q4 = (n) => (Number(n) || 0).toLocaleString("en-PH", { maximumFractionDigits: 4 });
 const when = (d) => {
     if (!d) return "—";
@@ -2350,5 +2488,67 @@ export function PoLogsModal({ poNumber, onClose }) {
                 </table>
             </div>
         </Modal>
+    );
+}
+
+/* =========================================================
+   "+ New Account" from an Accounts dropdown (header or lines) – the Charts of Account form (Setup → Charts of Account)
+   Opens under the header of the account picked now (else the first header of that group – prefix – with posting accounts).
+========================================================= */
+function NewAccountPopup({ name, current, prefix = "1", onClose, onAdded }) {
+    const notify = useToast();
+    const [chart, setChart] = useState(null);
+    const [error, setError] = useState("");
+    useEffect(() => {
+        apiFetch("/accounts")
+            .then((r) => setChart(Array.isArray(r) ? r : Array.isArray(r?.data) ? r.data : Array.isArray(r?.accounts) ? r.accounts : []))
+            .catch((e) => setError(e.message || "Couldn't load the chart of accounts."));
+    }, []);
+    const byNum = (x, y) => String(x.code).localeCompare(String(y.code), undefined, { numeric: true });
+    const byCode = useMemo(() => Object.fromEntries((chart || []).map((a) => [a.code, a])), [chart]);
+    const kids = useMemo(() => {
+        const m = {};
+        (chart || []).forEach((a) => { if (a.parent) (m[a.parent] ??= []).push(a); });
+        return m;
+    }, [chart]);
+    const childrenOf = (code) => kids[code] || [];
+    const descendants = (code) => {
+        const out = [];
+        const walk = (c, d) => { if (d > 20) return; childrenOf(c).forEach((k) => { out.push(k.code); walk(k.code, d + 1); }); };
+        walk(code, 0);
+        return out;
+    };
+    const typeOptions = useMemo(() => [...new Set(["Asset", "Liability", "Equity", "Revenue", "Cost of Sales", "Expense", ...(chart || []).map((a) => a.type).filter(Boolean)])], [chart]);
+    const parent = useMemo(() => {
+        if (!chart) return null;
+        const cur = current ? byCode[current] : null;
+        if (cur?.parent && byCode[cur.parent]) return cur.parent;
+        const heads = chart.filter((a) => a.isGroup && String(a.code).startsWith(prefix)).sort(byNum);
+        return (heads.find((h) => childrenOf(h.code).some((k) => !k.isGroup)) || heads[0])?.code || null;
+    }, [chart, current, byCode, prefix]); // eslint-disable-line react-hooks/exhaustive-deps
+
+    if (error || !chart) {
+        return (
+            <Modal title="New Account" onClose={onClose} size="sm" footer={<button className="btn" onClick={onClose}>Close</button>}>
+                {error ? <div className="alert-error" role="alert">{error}</div> : <p className="muted">Loading the chart of accounts…</p>}
+            </Modal>
+        );
+    }
+    return (
+        <AccountForm
+            defaultParent={parent}
+            defaultName={name}
+            accounts={chart}
+            byCode={byCode}
+            typeOptions={typeOptions}
+            childrenOf={childrenOf}
+            descendants={descendants}
+            onClose={onClose}
+            onSave={async (acc) => {
+                const res = await apiFetch("/accounts", { method: "POST", body: JSON.stringify(acc) });
+                notify(res.message || "Account added.");
+                onAdded(acc);
+            }}
+        />
     );
 }

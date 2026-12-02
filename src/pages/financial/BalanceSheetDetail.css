@@ -1,0 +1,77 @@
+/* Balance Sheet: amounts open the account details */
+.bs-link {
+    border: 0;
+    background: none;
+    padding: 0;
+    font: inherit;
+    color: var(--brand, #2563eb);
+    cursor: pointer;
+    text-decoration: underline;
+    text-decoration-color: color-mix(in srgb, var(--brand, #2563eb) 35%, transparent);
+    text-underline-offset: 2px;
+}
+
+.bs-link:hover {
+    text-decoration-color: var(--brand, #2563eb);
+}
+
+.bs-link:focus-visible {
+    outline: 2px solid var(--brand, #2563eb);
+    outline-offset: 2px;
+    border-radius: 3px;
+}
+
+/* details popup */
+.bs-detail-scroll {
+    max-height: 65vh;
+    overflow: auto;
+}
+
+.bs-detail thead th {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    background: var(--surface, #fff);
+}
+
+.bs-detail-begin td,
+.bs-detail-end td {
+    font-weight: 700;
+    background: var(--surface-2, #f8fafc);
+}
+
+.bs-detail-end td {
+    position: sticky;
+    bottom: 0;
+    border-top: 2px solid var(--line, #e2e8f0);
+}
+
+.bs-detail-link {
+    cursor: pointer;
+}
+
+.bs-detail-link:hover td {
+    background: color-mix(in srgb, var(--brand, #2563eb) 6%, transparent);
+}
+
+.bs-detail-link:focus-visible {
+    outline: 2px solid var(--brand, #2563eb);
+    outline-offset: -2px;
+}
+
+.bs-ref {
+    color: var(--brand, #2563eb);
+    font-weight: 600;
+    text-decoration: underline;
+    text-decoration-color: color-mix(in srgb, var(--brand, #2563eb) 40%, transparent);
+    text-underline-offset: 2px;
+}
+
+.bs-desc {
+    display: inline-block;
+    max-width: 320px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    vertical-align: bottom;
+}

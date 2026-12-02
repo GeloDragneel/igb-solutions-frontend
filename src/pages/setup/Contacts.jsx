@@ -35,6 +35,8 @@ const SOCIAL_HINT = {
     whatsapp: ["+63 9XX XXX XXXX", "#25d366"],
     telegram: ["@username or +63 9XX…", "#229ed9"],
 };
+// Contact channels box in the New / Edit popup: hidden (saved channels are kept as they are)
+const SHOW_CHANNELS = false;
 const hintOf = (name) => SOCIAL_HINT[String(name || "").toLowerCase()] || ["", "#64748b"];
 
 /* =========================================================
@@ -76,7 +78,7 @@ export default function Contacts({ userType }) {
         const q = query.trim().toLowerCase();
         if (!q) return rows;
         return rows.filter((r) =>
-            [r.name, r.tin, r.branch_code, r.branch_type, r.tax_type, r.address, r.city_country].join(" ").toLowerCase().includes(q)
+            [r.code, r.name, r.tin, r.branch_code, r.branch_type, r.tax_type, r.address, r.city_country].join(" ").toLowerCase().includes(q)
         );
     }, [rows, query]);
 
@@ -93,6 +95,7 @@ export default function Contacts({ userType }) {
     };
 
     const columns = [
+        { key: "code", label: `${userType} Code`, render: (r) => <span className="mono strong">{NA(r.code)}</span> },
         {
             key: "name",
             label: `${userType} Name`,
@@ -138,7 +141,7 @@ export default function Contacts({ userType }) {
             <SearchCard
                 query={query}
                 setQuery={setQuery}
-                placeholder={`Search ${type} name, TIN or address...`}
+                placeholder={`Search ${type} code, name, TIN or address...`}
                 actions={actions}
                 sticky
             />
@@ -206,6 +209,7 @@ export function ContactForm({ userType, record, opts: optsProp, defaultName = ""
 
     const [f, setF] = useState(() => ({
         link_caid: record?.link_caid ? String(record.link_caid) : "",
+        code: record?.code || "",
         name: record?.name || defaultName || "",
         tin: record?.tin || "",
         branch_code: record?.branch_code || "",
@@ -221,6 +225,7 @@ export function ContactForm({ userType, record, opts: optsProp, defaultName = ""
         return m;
     });
     const socialList = opts.social_list || [];
+    const showChannels = SHOW_CHANNELS && socialList.length > 0;
     const valuesOf = (id) => (socials[id]?.length ? socials[id] : [""]);       // every app shows one box
     const setValue = (id, i, v) => setSocials((m) => { const a = [...valuesOf(id)]; a[i] = v; return { ...m, [id]: a }; });
     const addValue = (id) => setSocials((m) => ({ ...m, [id]: [...valuesOf(id), ""] }));
@@ -274,6 +279,7 @@ export function ContactForm({ userType, record, opts: optsProp, defaultName = ""
         try {
             await onSave({
                 link_caid: f.link_caid ? Number(f.link_caid) : 0,
+                code: f.code.trim() || null,                 // blank → next C-0001 / V-0001
                 name: f.name.trim(),
                 tin: f.tin || null,
                 branch_code: f.branch_code.trim() || null,
@@ -296,7 +302,7 @@ export function ContactForm({ userType, record, opts: optsProp, defaultName = ""
         <Modal
             title={record ? `Edit ${userType}` : `New ${userType}`}
             onClose={onClose}
-            size={socialList.length ? "lg" : "sm"}
+            size={showChannels ? "lg" : "md"}
             footer={
                 <>
                     <button className="btn" onClick={onClose} disabled={saving}>Close</button>
@@ -305,7 +311,7 @@ export function ContactForm({ userType, record, opts: optsProp, defaultName = ""
             }
         >
             {saveError && <div className="alert-error" role="alert">{saveError}</div>}
-            <div style={{ display: "grid", gridTemplateColumns: socialList.length ? "repeat(auto-fit, minmax(300px, 1fr))" : "1fr", gap: 22, alignItems: "start" }}>
+            <div style={{ display: "grid", gridTemplateColumns: showChannels ? "repeat(auto-fit, minmax(300px, 1fr))" : "1fr", gap: 22, alignItems: "start" }}>
                 <div className="form-grid" style={{ gridTemplateColumns: "1fr" }}>
                     {opts.can_sync && (
                         <div className="field">
@@ -326,6 +332,10 @@ export function ContactForm({ userType, record, opts: optsProp, defaultName = ""
                         </div>
                     )}
 
+                    <Field label={`${userType} Code`} hint={record ? undefined : "Leave blank to number it automatically"}>
+                        <input className="input mono" value={f.code} maxLength={30} onChange={(e) => set("code", e.target.value.toUpperCase())}
+                            placeholder={isVendor ? "V-0001" : "C-0001"} />
+                    </Field>
                     <Field label={`${userType} Name`} error={errors.name}>
                         <input className="input" value={f.name} onChange={(e) => set("name", e.target.value)} autoFocus
                             style={badChars ? { borderColor: "var(--red)" } : undefined} aria-invalid={!!badChars} />
@@ -333,30 +343,33 @@ export function ContactForm({ userType, record, opts: optsProp, defaultName = ""
                             <div className="field-error" role="alert">Special characters not allowed: {badChars} (only letters, numbers, spaces and . , - &amp; ')</div>
                         )}
                     </Field>
-                    <Field label="TIN">
-                        <input className="input mono" value={f.tin} onChange={(e) => set("tin", fmtTin(e.target.value))} placeholder="000-000-000" inputMode="numeric" />
-                    </Field>
-                    <Field label={isVendor ? "Branch Code" : "Branch Code (optional)"} error={errors.branch_code}>
-                        <input className="input" maxLength={10} value={f.branch_code} onChange={(e) => set("branch_code", e.target.value)} />
-                    </Field>
-                    <div className="field">
-                        <span className="field-label">{isVendor ? "Branch Type" : "Branch Type (optional)"}</span>
-                        <SearchSelect
-                            value={f.branch_type_id}
-                            onChange={(v) => set("branch_type_id", v)}
-                            options={[{ value: "", label: "— Select —" }, ...opts.branch_types.map((b) => ({ value: String(b.id), label: b.name }))]}
-                            aria-label="Branch Type"
-                        />
-                        {errors.branch_type_id && <div className="field-error">{errors.branch_type_id}</div>}
-                    </div>
-                    <div className="field">
-                        <span className="field-label">Tax Registration</span>
-                        <SearchSelect
-                            value={f.tax_type_id}
-                            onChange={(v) => set("tax_type_id", v)}
-                            options={[{ value: "", label: "— None —" }, ...opts.tax_types.map((t) => ({ value: String(t.id), label: t.name }))]}
-                            aria-label="Tax Registration"
-                        />
+                    {/* TIN | Branch Code · Branch Type | Tax Registration */}
+                    <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: "inherit", columnGap: 12 }}>
+                        <Field label="TIN">
+                            <input className="input mono" value={f.tin} onChange={(e) => set("tin", fmtTin(e.target.value))} placeholder="000-000-000" inputMode="numeric" />
+                        </Field>
+                        <Field label={isVendor ? "Branch Code" : "Branch Code (optional)"} error={errors.branch_code}>
+                            <input className="input" maxLength={10} value={f.branch_code} onChange={(e) => set("branch_code", e.target.value)} />
+                        </Field>
+                        <div className="field">
+                            <span className="field-label">{isVendor ? "Branch Type" : "Branch Type (optional)"}</span>
+                            <SearchSelect
+                                value={f.branch_type_id}
+                                onChange={(v) => set("branch_type_id", v)}
+                                options={[{ value: "", label: "— Select —" }, ...opts.branch_types.map((b) => ({ value: String(b.id), label: b.name }))]}
+                                aria-label="Branch Type"
+                            />
+                            {errors.branch_type_id && <div className="field-error">{errors.branch_type_id}</div>}
+                        </div>
+                        <div className="field">
+                            <span className="field-label">Tax Registration</span>
+                            <SearchSelect
+                                value={f.tax_type_id}
+                                onChange={(v) => set("tax_type_id", v)}
+                                options={[{ value: "", label: "— None —" }, ...opts.tax_types.map((t) => ({ value: String(t.id), label: t.name }))]}
+                                aria-label="Tax Registration"
+                            />
+                        </div>
                     </div>
                     <Field label="Street and Barangay">
                         <input className="input" value={f.address} onChange={(e) => set("address", e.target.value)} />
@@ -368,7 +381,7 @@ export function ContactForm({ userType, record, opts: optsProp, defaultName = ""
                 </div>
 
                 {/* ---------- right: contact channels (one row per app) ---------- */}
-                {socialList.length > 0 && (
+                {showChannels && (
                     <section style={{ border: "1px solid var(--line)", borderRadius: 14, padding: 14, background: "var(--card-2)" }}>
                         <header style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", marginBottom: 12 }}>
                             <span style={{ fontWeight: 700 }}>Contact channels</span>

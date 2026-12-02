@@ -10,6 +10,7 @@ import Product from "./pages/setup/Product";
 import Customer from "./pages/setup/Customer";
 import Vendor from "./pages/setup/Vendor";
 import ChartOfAccounts from "./pages/setup/ChartOfAccounts";
+import Courier from "./pages/setup/Courier";
 import ComingSoon from "./pages/ComingSoon";
 
 import Sales from "./pages/task/Sales";
@@ -83,6 +84,7 @@ import StoreWarehouse from "./pages/setup/StoreWarehouse";
 import Banking from "./pages/task/Banking";
 import BankingPayment from "./pages/task/banking/Payment";
 import PettyCash from "./pages/task/banking/PettyCash";
+import BankRecon from "./pages/task/banking/BankRecon";
 import LoanManagement from "./pages/task/LoanManagement";
 
 import Receivables, { AgedReceivables } from "./pages/books/Receivables";
@@ -136,6 +138,7 @@ import BranchEmployees from "./pages/BranchEmployees";
 import Calendar from "./pages/Calendar";
 
 import Pos from "./pages/pos/Pos";
+import "./FramePage.css";   // /view/... popup pages fill the whole popup
 // Built pages. Add new ones here as you make them;
 // everything else in the sidebar shows "Coming soon".
 const PAGES = {
@@ -151,6 +154,7 @@ const PAGES = {
   "/setup/export-engagement": ExportEngagement,
   "/setup/discounts": DiscountList,
   "/setup/warehouses": StoreWarehouse,
+  "/setup/couriers": Courier,
 
   "/bir/returns": BirReturn,
   "/bir/2307": Bir2307,
@@ -204,6 +208,7 @@ const PAGES = {
   "/task/banking": Banking,
   "/task/banking/payment": BankingPayment,
   "/task/banking/petty-cash": PettyCash,
+  "/task/banking/reconciliation": BankRecon,
 
   "/task/loans": LoanManagement,
 
@@ -297,6 +302,13 @@ export default function App() {
       {guest && <Route path="/" element={<Website />} />}
       {/* POS: full screen, no sidebar / top bar (opens in its own browser tab) */}
       <Route path="/pos" element={<RequireAuth><Pos /></RequireAuth>} />
+      {/* Invoice details only (no sidebar / top bar) — shown inside report popups (Journals, Income Tax Summary …) */}
+      <Route path="/view/sales/:id" element={<RequireAuth><div className="frame-page"><SalesDetail /></div></RequireAuth>} />
+      <Route path="/view/purchases/:id" element={<RequireAuth><div className="frame-page"><PurchaseDetail /></div></RequireAuth>} />
+      <Route path="/view/expenses/:id" element={<RequireAuth><div className="frame-page"><ExpenseDetail /></div></RequireAuth>} />
+      <Route path="/view/inventory/receive/:id" element={<RequireAuth><div className="frame-page"><ReceiveInventoryDetail /></div></RequireAuth>} />
+      <Route path="/view/purchase-orders/:id" element={<RequireAuth><div className="frame-page"><PurchaseOrderDetail /></div></RequireAuth>} />
+      <Route path="/view/general-journal" element={<RequireAuth><div className="frame-page"><GeneralJournal /></div></RequireAuth>} />
       {/* Everything else needs a login */}
       <Route
         element={

@@ -6,6 +6,7 @@ import { useAuth, apiFetch, apiBlob } from "../../context/AuthContext";
 import { usePeriod } from "../../context/PeriodContext";
 import { useLookups } from "../../context/LookupsContext";
 import "./TrialBalance.css";
+import "./TrialBalanceDetail.css";
 
 const FILTERS = [
     { value: "DM", label: "Declared Month" },
@@ -19,6 +20,25 @@ const cut2 = (v) => {
     return (x < 0 && t ? "-" : "") + t.toLocaleString("en-PH", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 };
 const n4 = (v) => (Number(v) ? cut2(v) : "");
+
+// a document → its details (same /view pages as the other reports); General Journal has no detail page
+const docUrl = (d) => {
+    const ref = encodeURIComponent(d?.reference || "");
+    const m = String(d?.module || "");
+    if (!d?.reference) return null;
+    if (m.startsWith("Sales") || m === "RV") return `/view/sales/${ref}`;
+    if (m === "Purchases") return `/view/purchases/${ref}`;
+    if (m === "Expenses") return `/view/expenses/${ref}`;
+    if (m === "Receive Inventory") return `/view/inventory/receive/${ref}`;
+    return null;
+};
+// clickable table row props (whole row opens the document)
+const docRow = (d, open) => {
+    const url = docUrl(d);
+    return url
+        ? { className: "tb-doc-link", tabIndex: 0, title: "Open details", onClick: () => open(d, url), onKeyDown: (e) => e.key === "Enter" && open(d, url) }
+        : {};
+};
 const n2 = (v) => cut2(v);
 
 /* =========================================================
@@ -46,6 +66,8 @@ export default function TrialBalance() {
     const menuRef = useRef(null);
     const [view, setView] = useState(null); // account row for the popup
     const [offOpen, setOffOpen] = useState(false); // documents whose debit ≠ credit
+    const [frame, setFrame] = useState(null);      // { title, url } document details
+    const openDoc = (d, url) => setFrame({ title: `${d.module} · ${d.document_no || d.reference}`, url });
 
     const changeType = (t) => {
         setFilterType(t);
@@ -181,58 +203,6 @@ export default function TrialBalance() {
                 </div>
             </div>
             {error && <div className="alert-error" role="alert">{error} <button className="btn btn-sm" onClick={search}>Try again</button></div>}
-            <div className="tb-scroll">
-                <table className="table tb-table">
-                    <thead>
-                        <tr>
-                            <th className="tb-view no-print" />
-                            <th>Account ID</th>
-                            <th>Account Description</th>
-                            <th className="ta-right">Debit Amount</th>
-                            <th className="ta-right">Credit Amount</th>
-                            <th className="ta-right">Balance</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        {loading &&
-                            Array.from({ length: 12 }).map((_, i) => (
-                                <tr key={i}>
-                                    {["40%", "60%", "80%", "60%", "60%", "60%"].map((w, c) => (
-                                        <td key={c} className={c > 2 ? "ta-right" : ""}><span className="sk sk-cell" style={{ width: w }} /></td>
-                                    ))}
-                                </tr>
-                            ))}
-                        {!loading && data && rows.length === 0 && (
-                            <tr><td colSpan={6} className="empty">No entries for this period.</td></tr>
-                        )}
-                        {!loading &&
-                            rows.map((r) => (
-                                <tr key={r.account_code}>
-                                    <td className="tb-view no-print">
-                                        <button type="button" className="gl-ref" onClick={() => setView(r)}>View</button>
-                                    </td>
-                                    <td className="mono">{r.account_code}</td>
-                                    <td>{r.account_name}</td>
-                                    <td className="ta-right mono">{n4(r.debit)}</td>
-                                    <td className="ta-right mono">{n4(r.credit)}</td>
-                                    <td className="ta-right mono">{n4(r.balance)}</td>
-                                </tr>
-                            ))}
-                    </tbody>
-                    {!loading && rows.length > 0 && (
-                        <tfoot>
-                            <tr>
-                                <td className="no-print" />
-                                <td />
-                                <td className="strong">Total</td>
-                                <td className="ta-right mono strong">{n4(total.debit) || "0.00"}</td>
-                                <td className="ta-right mono strong">{n4(total.credit) || "0.00"}</td>
-                                <td className="ta-right mono strong">{n4(total.balance) || "0.00"}</td>
-                            </tr>
-                        </tfoot>
-                    )}
-                </table>
-            </div>
             {!loading && rows.length > 0 && Math.abs(off) >= 0.01 && (
                 <div className="tb-off no-print" role="alert">
                     <span>
@@ -244,6 +214,53 @@ export default function TrialBalance() {
                     {unbalanced.length > 0 && <button type="button" className="btn btn-sm" onClick={() => setOffOpen(true)}>See documents</button>}
                 </div>
             )}
+            <div className="tb-scroll">
+                <table className="table tb-table">
+                    <thead>
+                        <tr>
+                            <th>Account ID</th>
+                            <th>Account Description</th>
+                            <th className="ta-right">Debit Amount</th>
+                            <th className="ta-right">Credit Amount</th>
+                            <th className="ta-right">Balance</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {loading &&
+                            Array.from({ length: 12 }).map((_, i) => (
+                                <tr key={i}>
+                                    {["60%", "80%", "60%", "60%", "60%"].map((w, c) => (
+                                        <td key={c} className={c > 1 ? "ta-right" : ""}><span className="sk sk-cell" style={{ width: w }} /></td>
+                                    ))}
+                                </tr>
+                            ))}
+                        {!loading && data && rows.length === 0 && (
+                            <tr><td colSpan={5} className="empty">No entries for this period.</td></tr>
+                        )}
+                        {!loading &&
+                            rows.map((r) => (
+                                <tr key={r.account_code}>
+                                    <td className="mono">{r.account_code}</td>
+                                    <td>{r.account_name}</td>
+                                    <td className="ta-right mono">{Number(r.debit) ? <button type="button" className="tb-amt" onClick={() => setView(r)} title="View details">{n4(r.debit)}</button> : ""}</td>
+                                    <td className="ta-right mono">{Number(r.credit) ? <button type="button" className="tb-amt" onClick={() => setView(r)} title="View details">{n4(r.credit)}</button> : ""}</td>
+                                    <td className="ta-right mono">{Number(r.balance) ? <button type="button" className="tb-amt" onClick={() => setView(r)} title="View details">{n4(r.balance)}</button> : ""}</td>
+                                </tr>
+                            ))}
+                    </tbody>
+                    {!loading && rows.length > 0 && (
+                        <tfoot>
+                            <tr>
+                                <td />
+                                <td className="strong">Total</td>
+                                <td className="ta-right mono strong">{n4(total.debit) || "0.00"}</td>
+                                <td className="ta-right mono strong">{n4(total.credit) || "0.00"}</td>
+                                <td className="ta-right mono strong">{n4(total.balance) || "0.00"}</td>
+                            </tr>
+                        </tfoot>
+                    )}
+                </table>
+            </div>
             {offOpen && (
                 <Modal title="Documents not balanced (Debit ≠ Credit)" onClose={() => setOffOpen(false)} size="xlg"
                     footer={<button className="btn" onClick={() => setOffOpen(false)}>Close</button>}>
@@ -261,8 +278,8 @@ export default function TrialBalance() {
                             </thead>
                             <tbody>
                                 {unbalanced.map((d, i) => (
-                                    <tr key={i}>
-                                        <td>{d.date}</td><td>{d.document_no}</td><td className="mono">{d.reference}</td><td>{d.name}</td><td>{d.module}</td>
+                                    <tr key={i} {...docRow(d, openDoc)}>
+                                        <td>{d.date}</td><td>{docUrl(d) ? <span className="tb-ref">{d.document_no}</span> : d.document_no}</td><td className="mono">{d.reference}</td><td>{d.name}</td><td>{d.module}</td>
                                         <td className="ta-right mono">{n2(d.debit)}</td><td className="ta-right mono">{n2(d.credit)}</td>
                                         <td className="ta-right mono strong">{n2(d.difference)}</td>
                                     </tr>
@@ -279,7 +296,7 @@ export default function TrialBalance() {
                 </Modal>
             )}
             {view && (
-                <Modal title={`Details : ${view.account_code} ${view.account_name}`} onClose={() => setView(null)} size="lg"
+                <Modal title={`Details : ${view.account_code} ${view.account_name}`} onClose={() => setView(null)} size="xlg"
                     footer={<button className="btn" onClick={() => setView(null)}>Close</button>}>
                     <div className="table-scroll" style={{ maxHeight: "60vh" }}>
                         <table className="table">
@@ -295,9 +312,9 @@ export default function TrialBalance() {
                             <tbody>
                                 {view.docs.length === 0 && <tr><td colSpan={6} className="empty">No documents.</td></tr>}
                                 {view.docs.map((d, i) => (
-                                    <tr key={i}>
+                                    <tr key={i} {...docRow(d, openDoc)}>
                                         <td>{d.date}</td>
-                                        <td>{d.document_no}</td>
+                                        <td>{docUrl(d) ? <span className="tb-ref">{d.document_no || d.reference}</span> : d.document_no}</td>
                                         <td>{d.name}</td>
                                         <td>{d.module}</td>
                                         <td className="ta-right mono">{n2(d.amount)}</td>
@@ -306,6 +323,14 @@ export default function TrialBalance() {
                             </tbody>
                         </table>
                     </div>
+                </Modal>
+            )}
+
+            {/* document details (same as the other reports) */}
+            {frame && (
+                <Modal title={frame.title} onClose={() => setFrame(null)} size="xxlg">
+                    <iframe src={frame.url} title={frame.title}
+                        style={{ display: "block", width: "100%", height: "78vh", border: 0, borderRadius: 10, background: "var(--bg, #f4f6fb)" }} />
                 </Modal>
             )}
 

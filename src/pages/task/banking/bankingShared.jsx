@@ -7,6 +7,7 @@ export const BANKING_TABS = [
   { to: "/task/banking", label: "Collection", end: true },
   { to: "/task/banking/payment", label: "Payment" },
   { to: "/task/banking/petty-cash", label: "Petty Cash" },
+  { to: "/task/banking/reconciliation", label: "Bank Reconciliation" },
 ];
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];

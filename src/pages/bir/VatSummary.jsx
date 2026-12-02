@@ -3,11 +3,23 @@ import Modal from "../../components/Modal";
 import SearchSelect from "../../components/SearchSelect";
 import { useAuth, apiFetch, apiBlob } from "../../context/AuthContext";
 import { usePeriod } from "../../context/PeriodContext";
+import "./VatSummaryDetail.css";
 
 const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const n2 = (v) => (Number(v) || 0).toLocaleString("en-PH", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const num = (s) => Number(String(s ?? "").replace(/,/g, "")) || 0;
 const monLabel = (ym) => { const [y, m] = ym.split("-"); return `${MON[+m - 1]} ${y}`; };
+
+// a document → its details (same /view pages as the other reports); Receive Inventory / Importation have no popup page here
+const docUrl = (r) => {
+    const ref = encodeURIComponent(r?.ref || "");
+    const m = String(r?.module || "");
+    if (!r?.ref) return null;
+    if (m.startsWith("Sales")) return `/view/sales/${ref}`;
+    if (m.startsWith("Vendor")) return `/view/purchases/${ref}`;
+    if (m.startsWith("Expenses")) return `/view/expenses/${ref}`;
+    return null;
+};
 
 // current quarter (old page default)
 const quarter = () => {
@@ -70,6 +82,11 @@ export default function VatSummary() {
     const [paid2, setPaid2] = useState(firstHit?.paid2 ?? "0.00");
     const reqId = useRef(0);
     const [detail, setDetail] = useState(null);       // popup
+    const [frame, setFrame] = useState(null);         // { title, url } document details
+    const openDoc = (r) => {
+        const url = docUrl(r);
+        if (url) setFrame({ title: `${r.module} · ${r.doc || r.ref}`, url });
+    };
     const [printing, setPrinting] = useState(false);
 
     const search = useCallback(async () => {
@@ -361,9 +378,10 @@ export default function VatSummary() {
                                     <tr><td colSpan={6} className="empty">No documents.</td></tr>
                                 )}
                                 {detail.rows?.map((r, i) => (
-                                    <tr key={i}>
+                                    <tr key={i}
+                                        {...(docUrl(r) ? { className: "vs-doc-link", tabIndex: 0, title: "Open details", onClick: () => openDoc(r), onKeyDown: (e) => e.key === "Enter" && openDoc(r) } : {})}>
                                         <td>{r.date}</td>
-                                        <td>{r.doc}</td>
+                                        <td>{docUrl(r) ? <span className="vs-ref">{r.doc || r.ref}</span> : r.doc}</td>
                                         <td>{r.ref}</td>
                                         <td>{r.party}</td>
                                         <td>{r.module}</td>
@@ -378,6 +396,14 @@ export default function VatSummary() {
                             )}
                         </table>
                     </div>
+                </Modal>
+            )}
+
+            {/* document details (same as the other reports) */}
+            {frame && (
+                <Modal title={frame.title} onClose={() => setFrame(null)} size="xxlg">
+                    <iframe src={frame.url} title={frame.title}
+                        style={{ display: "block", width: "100%", height: "78vh", border: 0, borderRadius: 10, background: "var(--bg, #f4f6fb)" }} />
                 </Modal>
             )}
         </section>

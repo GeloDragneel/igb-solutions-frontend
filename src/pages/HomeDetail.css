@@ -1,0 +1,59 @@
+/* Home → tile popup: totals open their documents, documents open in a popup */
+.hdd-amt,
+.hdd-link {
+    border: 0;
+    background: none;
+    padding: 0;
+    font: inherit;
+    color: var(--brand, #2563eb);
+    cursor: pointer;
+    text-decoration: underline;
+    text-decoration-color: color-mix(in srgb, var(--brand, #2563eb) 35%, transparent);
+    text-underline-offset: 2px;
+}
+
+.hdd-amt:hover,
+.hdd-link:hover {
+    text-decoration-color: var(--brand, #2563eb);
+}
+
+.hdd-amt:focus-visible,
+.hdd-link:focus-visible {
+    outline: 2px solid var(--brand, #2563eb);
+    outline-offset: 2px;
+    border-radius: 3px;
+}
+
+.hdd-scroll {
+    max-height: 60vh;
+}
+
+.hdd-row {
+    cursor: pointer;
+}
+
+.hdd-row:hover td {
+    background: color-mix(in srgb, var(--brand, #2563eb) 6%, transparent);
+}
+
+.hdd-row:focus-visible {
+    outline: 2px solid var(--brand, #2563eb);
+    outline-offset: -2px;
+}
+
+.hdd-ref {
+    color: var(--brand, #2563eb);
+    font-weight: 600;
+    text-decoration: underline;
+    text-decoration-color: color-mix(in srgb, var(--brand, #2563eb) 40%, transparent);
+    text-underline-offset: 2px;
+}
+
+.hdd-name {
+    display: inline-block;
+    max-width: 240px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    vertical-align: bottom;
+}

@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useState } from "react";
+import Modal from "../../components/Modal";
 import SearchSelect from "../../components/SearchSelect";
 import { useAuth, apiFetch } from "../../context/AuthContext";
 import { usePeriod } from "../../context/PeriodContext";
 import { downloadCSV } from "../../utils/format";
+import "./BalanceSheetDetail.css";
 
 // 1,234.56 · (1,234.56) for negatives · blank for 0 (old fmtAmount)
 const amt = (v) => {
@@ -10,6 +12,18 @@ const amt = (v) => {
     if (!n) return "";
     const s = Math.abs(n).toLocaleString("en-PH", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
     return n < 0 ? `(${s})` : s;
+};
+
+const n2 = (v) => (Number(v) || 0).toLocaleString("en-PH", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+// a ledger line → its document (same /view pages as the other reports); General Journal has no detail page
+const docUrl = (r) => {
+    const ref = encodeURIComponent(r.ref_data || "");
+    if (!r.ref_data) return null;
+    if (r.trans_type === "INV" || r.trans_type === "RV") return `/view/sales/${ref}`;
+    if (r.trans_type === "AP") return r.jrnl === "PJ" ? `/view/purchases/${ref}` : `/view/expenses/${ref}`;
+    if (r.trans_type === "GRN") return `/view/inventory/receive/${ref}`;
+    return null;
 };
 
 /* =========================================================
@@ -27,6 +41,7 @@ export default function BalanceSheet() {
     const [data, setData] = useState(null);
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState("");
+    const [detail, setDetail] = useState(null);       // { code, name, year, amount }
 
     const search = useCallback(async () => {
         setLoading(true);
@@ -154,13 +169,122 @@ export default function BalanceSheet() {
                                         ) : (
                                             <td colSpan={2}>{l.label}</td>
                                         )}
-                                        {years.map((y) => <td key={y} className="ta-right mono">{amt(l.amounts?.[y])}</td>)}
+                                        {years.map((y) => (
+                                            <td key={y} className="ta-right mono">
+                                                {/* account amount → its General Ledger for that year */}
+                                                {l.kind === "row" && l.code && Number(l.amounts?.[y]) ? (
+                                                    <button type="button" className="bs-link" title="View details"
+                                                        onClick={() => setDetail({ code: l.code, name: l.label, year: y, amount: Number(l.amounts[y]) })}>
+                                                        {amt(l.amounts?.[y])}
+                                                    </button>
+                                                ) : amt(l.amounts?.[y])}
+                                            </td>
+                                        ))}
                                     </tr>
                                 )
                             )}
                     </tbody>
                 </table>
             </div>
+
+            {detail && <AccountDetail detail={detail} branch={branch} onClose={() => setDetail(null)} />}
         </section>
+    );
+}
+
+/* =========================================================
+   Details: General Ledger of one account for one year → each line opens its document
+   ========================================================= */
+function AccountDetail({ detail, branch, onClose }) {
+    const [data, setData] = useState(null);
+    const [error, setError] = useState("");
+    const [frame, setFrame] = useState(null);         // { title, url }
+
+    useEffect(() => {
+        const qs = new URLSearchParams({ filter_type: "DR", from: `${detail.year}-01-01`, to: `${detail.year}-12-31`, account_code: detail.code, branch });
+        apiFetch(`/ledgers/general?${qs}`)
+            .then(setData)
+            .catch((e) => setError(e.message || "Couldn't load the details."));
+    }, [detail, branch]);
+
+    // balance shown the same way as the Balance Sheet: assets debit − credit, the others credit − debit
+    const sign = String(detail.code).startsWith("1") ? 1 : -1;
+    const rows = data?.rows || [];
+    const begin = Number(data?.beginning?.[detail.code]?.balance) || 0;
+    const debit = rows.reduce((a, r) => a + (Number(r.debit) || 0), 0);
+    const credit = rows.reduce((a, r) => a + (Number(r.credit) || 0), 0);
+    const ending = begin + debit - credit;
+
+    const open = (r) => {
+        const url = docUrl(r);
+        if (url) setFrame({ title: `${detail.code} ${detail.name} · ${r.reference || r.ref_data}`, url });
+    };
+
+    return (
+        <>
+            <Modal title={`Details · ${detail.code} - ${detail.name} · ${detail.year}`} onClose={onClose} size="xlg"
+                footer={<button className="btn" onClick={onClose}>Close</button>}>
+                {error && <div className="alert-error" role="alert">{error}</div>}
+                <div className="bs-detail-scroll">
+                    <table className="table bs-detail">
+                        <thead>
+                            <tr>
+                                <th>Date</th>
+                                <th>Reference</th>
+                                <th>Jrnl</th>
+                                <th>Description</th>
+                                <th className="ta-right">Debit</th>
+                                <th className="ta-right">Credit</th>
+                                <th className="ta-right">Balance</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {!data && !error && Array.from({ length: 8 }).map((_, i) => (
+                                <tr key={i}>{Array.from({ length: 7 }).map((__, j) => <td key={j}><span className="sk sk-cell" /></td>)}</tr>
+                            ))}
+                            {data && (
+                                <tr className="bs-detail-begin">
+                                    <td>{detail.year}-01-01</td><td /><td /><td>Beginning Balance</td><td /><td />
+                                    <td className="ta-right mono">{amt(begin * sign) || "0.00"}</td>
+                                </tr>
+                            )}
+                            {data && rows.length === 0 && <tr><td colSpan={7} className="empty">No entries in {detail.year}.</td></tr>}
+                            {rows.map((r, i) => {
+                                const url = docUrl(r);
+                                return (
+                                    <tr key={i}
+                                        {...(url ? { className: "bs-detail-link", tabIndex: 0, title: "Open details", onClick: () => open(r), onKeyDown: (e) => e.key === "Enter" && open(r) } : {})}>
+                                        <td>{r.date}</td>
+                                        <td>{url ? <span className="bs-ref">{r.reference || r.ref_data}</span> : r.reference}</td>
+                                        <td>{r.jrnl}</td>
+                                        <td><span className="bs-desc" title={r.description}>{r.description}</span></td>
+                                        <td className="ta-right mono">{Number(r.debit) ? n2(r.debit) : ""}</td>
+                                        <td className="ta-right mono">{Number(r.credit) ? n2(r.credit) : ""}</td>
+                                        <td className="ta-right mono">{amt((Number(r.balance) || 0) * sign) || "0.00"}</td>
+                                    </tr>
+                                );
+                            })}
+                        </tbody>
+                        {data && (
+                            <tfoot>
+                                <tr className="bs-detail-end">
+                                    <td colSpan={4}>Ending Balance</td>
+                                    <td className="ta-right mono">{n2(debit)}</td>
+                                    <td className="ta-right mono">{n2(credit)}</td>
+                                    <td className="ta-right mono">{amt(ending * sign) || "0.00"}</td>
+                                </tr>
+                            </tfoot>
+                        )}
+                    </table>
+                </div>
+            </Modal>
+
+            {frame && (
+                <Modal title={frame.title} onClose={() => setFrame(null)} size="xxlg">
+                    <iframe src={frame.url} title={frame.title}
+                        style={{ display: "block", width: "100%", height: "78vh", border: 0, borderRadius: 10, background: "var(--bg, #f4f6fb)" }} />
+                </Modal>
+            )}
+        </>
     );
 }

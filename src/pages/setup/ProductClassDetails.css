@@ -1,0 +1,393 @@
+/* Setup → Products: extra tab per Item Class (Inventory · Variants · Serial Numbers · Components · Service) */
+.pcd {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+.pcd-banner {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 10px 14px;
+    border-radius: 10px;
+    border-left: 4px solid var(--c, #2563eb);
+    background: color-mix(in srgb, var(--c, #2563eb) 8%, #fff);
+    font-size: 12.5px;
+    color: var(--muted, #475569);
+}
+
+.pcd-banner b {
+    font-size: 14px;
+    color: var(--ink, #1b2437);
+}
+
+.pcd-banner.is-stock {
+    --c: #16a34a;
+}
+
+.pcd-banner.is-master {
+    --c: #7c3aed;
+}
+
+.pcd-banner.is-serial {
+    --c: #0891b2;
+}
+
+.pcd-banner.is-assembly {
+    --c: #ea580c;
+}
+
+.pcd-banner.is-service {
+    --c: #2563eb;
+}
+
+.pcd-grid2 {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+}
+
+.pcd-grid3 {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 12px;
+}
+
+@media (max-width: 720px) {
+
+    .pcd-grid2,
+    .pcd-grid3 {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}
+
+.pcd-field {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    min-width: 0;
+}
+
+.pcd-field>span {
+    font-size: 13px;
+    font-weight: 600;
+}
+
+.pcd-field>small {
+    font-size: 11.5px;
+    color: var(--muted, #64748b);
+}
+
+.pcd-inline {
+    display: flex;
+    gap: 8px;
+    align-items: stretch;
+}
+
+.pcd-w80 {
+    flex: 0 0 80px;
+    width: 80px;
+}
+
+.pcd-grow {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+/* chips input (Sizes / Colors) */
+.pcd-chips {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 5px;
+    min-height: 40px;
+    padding: 5px 8px;
+    border: 1px solid var(--border, #d6dbe4);
+    border-radius: 8px;
+    background: var(--surface, #fff);
+}
+
+.pcd-chips:focus-within {
+    border-color: #3b82f6;
+    box-shadow: 0 0 0 3px rgba(59, 130, 246, .15);
+}
+
+.pcd-chips input {
+    flex: 1 1 120px;
+    min-width: 80px;
+    border: 0;
+    outline: 0;
+    background: transparent;
+    font: inherit;
+    font-size: 13px;
+    padding: 4px 2px;
+}
+
+.pcd-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 3px 4px 3px 10px;
+    border-radius: 999px;
+    background: #ede9fe;
+    color: #5b21b6;
+    font-size: 12.5px;
+    font-weight: 600;
+}
+
+.pcd-chip button {
+    border: 0;
+    background: transparent;
+    color: inherit;
+    font-size: 15px;
+    line-height: 1;
+    cursor: pointer;
+    padding: 0 4px;
+}
+
+.pcd-bar {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin: 10px 0;
+}
+
+.pcd-empty {
+    padding: 18px;
+    text-align: center;
+    color: var(--muted, #64748b);
+    font-size: 13px;
+    border: 1px dashed var(--border, #cbd5e1);
+    border-radius: 8px;
+}
+
+.pcd-loading {
+    padding: 4px 0;
+}
+
+/* tables */
+.pcd-table-wrap {
+    border: 1px solid var(--border, #d6dbe4);
+    border-radius: 8px;
+    overflow: auto;
+    max-height: 320px;
+}
+
+.pcd-table-wrap.is-tall {
+    max-height: 360px;
+}
+
+.pcd-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 13px;
+}
+
+.pcd-table th {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    background: var(--surface-2, #f1f5f9);
+    padding: 7px 8px;
+    text-align: left;
+    font-size: 11.5px;
+    text-transform: uppercase;
+    letter-spacing: .3px;
+    color: var(--muted, #64748b);
+    border-bottom: 1px solid var(--border, #d6dbe4);
+}
+
+.pcd-table td {
+    padding: 2px 4px;
+    border-bottom: 1px solid var(--border, #eef1f6);
+    vertical-align: middle;
+}
+
+.pcd-table tfoot td {
+    padding: 8px;
+    background: var(--surface-2, #f8fafc);
+    font-weight: 700;
+    border-bottom: 0;
+}
+
+.pcd-table tr.is-off td {
+    opacity: .5;
+}
+
+.pcd-table .ta-center {
+    text-align: center;
+}
+
+.pcd-num {
+    width: 36px;
+    text-align: center !important;
+    color: var(--muted, #94a3b8);
+    font-size: 12px;
+}
+
+.pcd-in {
+    width: 100%;
+    min-height: 32px;
+    padding: 4px 8px;
+    border: 1px solid transparent;
+    border-radius: 6px;
+    background: transparent;
+    font: inherit;
+    color: inherit;
+}
+
+.pcd-in:hover {
+    border-color: var(--border, #d6dbe4);
+}
+
+.pcd-in:focus {
+    outline: 0;
+    border-color: #3b82f6;
+    background: #fff;
+}
+
+.pcd-sel {
+    min-width: 220px;
+}
+
+.pcd-del {
+    width: 34px;
+    text-align: center;
+}
+
+.pcd-del button {
+    border: 0;
+    background: transparent;
+    color: #b91c1c;
+    cursor: pointer;
+    padding: 4px;
+    border-radius: 6px;
+}
+
+.pcd-del button:hover {
+    background: #fee2e2;
+}
+
+/* serial numbers */
+.pcd-add {
+    display: flex;
+    gap: 8px;
+    align-items: stretch;
+    margin: 12px 0 6px;
+}
+
+.pcd-add textarea {
+    flex: 1 1 auto;
+    resize: vertical;
+    min-height: 44px;
+}
+
+.pcd-search {
+    margin: 6px 0 8px;
+}
+
+.pcd-stats {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+    align-items: center;
+    min-height: 40px;
+}
+
+.pcd-stats span {
+    padding: 3px 9px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 700;
+}
+
+.pcd-stats .is-in {
+    background: #dcfce7;
+    color: #166534;
+}
+
+.pcd-stats .is-sold {
+    background: #e0e7ff;
+    color: #3730a3;
+}
+
+.pcd-stats .is-bad {
+    background: #fee2e2;
+    color: #b91c1c;
+}
+
+.pcd-stats .is-ret {
+    background: #fef3c7;
+    color: #b45309;
+}
+
+.pcd-status {
+    width: 100%;
+    min-height: 30px;
+    border: 1px solid var(--border, #d6dbe4);
+    border-radius: 999px;
+    padding: 2px 10px;
+    font: inherit;
+    font-size: 12.5px;
+    font-weight: 600;
+    background: #fff;
+}
+
+.pcd-status.is-instock {
+    color: #166534;
+    background: #f0fdf4;
+}
+
+.pcd-status.is-sold {
+    color: #3730a3;
+    background: #eef2ff;
+}
+
+.pcd-status.is-defective {
+    color: #b91c1c;
+    background: #fef2f2;
+}
+
+.pcd-status.is-returned {
+    color: #b45309;
+    background: #fffbeb;
+}
+
+/* Information tab: "Set up Variants →" under Item Class */
+.pcd-goto {
+    align-self: flex-start;
+    margin-top: 4px;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: #2563eb;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.pcd-goto:hover {
+    text-decoration: underline;
+}
+
+/* Components: Excel-like (uses the Unit List styles from ProductUnits.css) */
+.pcd-comp .pcd-ro {
+    text-align: right;
+    padding: 0 10px;
+    font-variant-numeric: tabular-nums;
+    color: var(--muted, #475569);
+}
+
+.pcd-comp .pcd-ro.strong {
+    color: var(--ink, #1b2437);
+    font-weight: 700;
+}
+
+.pcd-comp .pcd-total td {
+    padding: 8px 10px;
+    background: var(--surface-2, #f8fafc);
+    font-weight: 700;
+    border-top: 1px solid var(--border, #d6dbe4);
+}

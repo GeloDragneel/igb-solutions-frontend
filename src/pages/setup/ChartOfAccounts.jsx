@@ -41,6 +41,7 @@ export default function ChartOfAccounts() {
     const [type, setType] = useState("");
     const [form, setForm] = useState(null); // { record } or { parent }
     const [confirm, setConfirm] = useState(null); // account to delete
+    const [showBeg, setShowBeg] = useState(false); // Beginning Balances popup
 
     const load = useCallback(async () => {
         setLoading(true);
@@ -289,6 +290,7 @@ export default function ChartOfAccounts() {
                     </div>
                 }
                 actions={[
+                    { label: "Beginning Balances", icon: "calendar", onClick: () => setShowBeg(true), disabled: loading || !accounts.length },
                     { label: exporting ? "Exporting…" : "Export Excel", icon: "download", onClick: exportExcel, disabled: exporting || loading },
                     { label: "Add Account", icon: "plus", variant: "primary", onClick: () => setForm({ parent: null }) },
                 ]}
@@ -428,6 +430,8 @@ export default function ChartOfAccounts() {
                     }}
                 />
             )}
+
+            {showBeg && <AccountBegModal accounts={accounts} typeOf={typeOf} onClose={() => setShowBeg(false)} />}
 
             {confirm && (
                 <ConfirmDialog
@@ -592,4 +596,137 @@ function suggestCode(parent, accounts, childrenOf) {
         return String(n);
     }
     return "";
+}
+
+/* =========================================================
+   Beginning Balances (t_beg_balance_accounts): Debit / Credit per posting account, as of a declared month
+   The reports (Trial Balance, General Ledger …) take these as the opening balance.
+   ========================================================= */
+const money4 = (n) => (Number(n) || 0).toLocaleString("en-PH", { minimumFractionDigits: 2, maximumFractionDigits: 4 });
+const cleanAmt = (v) => String(v).replace(/[^\d.]/g, "").replace(/(\..*)\./g, "$1");
+
+function AccountBegModal({ accounts, typeOf, onClose }) {
+    const notify = useToast();
+    const [month, setMonth] = useState("");
+    const [months, setMonths] = useState([]);
+    const [vals, setVals] = useState({});          // { code: { debit, credit } } (strings while typing)
+    const [loading, setLoading] = useState(true);
+    const [error, setError] = useState("");
+    const [saving, setSaving] = useState(false);
+    const [q, setQ] = useState("");
+    const [onlyWith, setOnlyWith] = useState(false);
+
+    const load = useCallback(async (m) => {
+        setLoading(true);
+        setError("");
+        try {
+            const r = await apiFetch(`/accounts/beginning${m ? `?month=${m}` : ""}`);
+            setMonths(r.months || []);
+            setMonth(r.month || m || `${new Date().getFullYear()}-01`);
+            setVals(Object.fromEntries((r.rows || []).map((x) => [x.account_code, {
+                debit: Number(x.debit) ? String(x.debit) : "", credit: Number(x.credit) ? String(x.credit) : "",
+            }])));
+        } catch (e) {
+            setError(e.message || "Couldn't load the beginning balances.");
+        } finally {
+            setLoading(false);
+        }
+    }, []);
+    useEffect(() => { load(""); }, [load]);
+
+    const posting = useMemo(() => accounts.filter((a) => !a.isGroup).sort(byNum), [accounts]);
+    const has = (c) => Number(vals[c]?.debit) || Number(vals[c]?.credit);
+    const list = useMemo(() => {
+        const t = q.trim().toLowerCase();
+        return posting.filter((a) => (!t || `${a.code} ${a.name}`.toLowerCase().includes(t)) && (!onlyWith || has(a.code)));
+    }, [posting, q, onlyWith, vals]); // eslint-disable-line react-hooks/exhaustive-deps
+
+    const totals = useMemo(() => Object.values(vals).reduce((t, v) => ({ d: t.d + (Number(v.debit) || 0), c: t.c + (Number(v.credit) || 0) }), { d: 0, c: 0 }), [vals]);
+    const diff = Math.round((totals.d - totals.c) * 100) / 100;
+
+    const setVal = (code, k, v) => setVals((x) => ({ ...x, [code]: { ...(x[code] || {}), [k]: cleanAmt(v) } }));
+
+    const save = async () => {
+        if (!/^\d{4}-\d{2}$/.test(month)) return setError("Pick the declared month.");
+        setSaving(true);
+        setError("");
+        try {
+            const rows = Object.entries(vals)
+                .map(([account_code, v]) => ({ account_code, debit: Number(v.debit) || 0, credit: Number(v.credit) || 0 }))
+                .filter((r) => r.debit || r.credit);
+            const res = await apiFetch("/accounts/beginning", { method: "POST", body: JSON.stringify({ month, rows }) });
+            notify(res.message || "Beginning balances saved");
+            load(month);
+        } catch (e) {
+            setError(e.message || "Couldn't save the beginning balances.");
+        } finally {
+            setSaving(false);
+        }
+    };
+
+    const th = { textAlign: "left", fontSize: 12, fontWeight: 700, opacity: 0.75, padding: "8px 10px", position: "sticky", top: 0, background: "var(--surface, #fff)", zIndex: 1, whiteSpace: "nowrap" };
+    const td = { padding: "6px 10px", borderTop: "1px solid var(--border, #e2e8f0)", whiteSpace: "nowrap" };
+    const inp = { width: 140, textAlign: "right" };
+
+    return (
+        <Modal title="Beginning Balances · Chart of Accounts" onClose={() => !saving && onClose()} size="xlg"
+            footer={<>
+                <span className="muted small" style={{ marginRight: "auto" }}>
+                    Debit {money4(totals.d)} · Credit {money4(totals.c)} ·{" "}
+                    <b style={{ color: Math.abs(diff) < 0.005 ? "#15803d" : "#b91c1c" }}>{Math.abs(diff) < 0.005 ? "Balanced" : `Difference ${money4(diff)}`}</b>
+                </span>
+                <button className="btn" onClick={onClose} disabled={saving}>Close</button>
+                <button className="btn btn-primary" onClick={save} disabled={saving || loading}>{saving ? "Saving…" : "SAVE"}</button>
+            </>}>
+            {error && <div className="alert-error" role="alert">{error}</div>}
+            <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "flex-end", marginBottom: 12 }}>
+                <Field label="As of Declared Month">
+                    <input type="month" className="input" value={month} onChange={(e) => { const m = e.target.value; setMonth(m); if (/^\d{4}-\d{2}$/.test(m)) load(m); }} />
+                </Field>
+                {months.length > 0 && (
+                    <div className="field" style={{ minWidth: 200 }}>
+                        <span className="field-label">Saved months</span>
+                        <SearchSelect value={months.includes(month) ? month : ""} onChange={(m) => m && load(m)}
+                            options={[{ value: "", label: "— Pick —" }, ...months.map((m) => ({ value: m, label: m }))]} aria-label="Saved months" />
+                    </div>
+                )}
+                <Field label="Find">
+                    <input className="input" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Code or account name" />
+                </Field>
+                <label style={{ display: "flex", gap: 6, alignItems: "center", paddingBottom: 10 }}>
+                    <input type="checkbox" checked={onlyWith} onChange={(e) => setOnlyWith(e.target.checked)} /> With balance only
+                </label>
+            </div>
+            <p className="muted small" style={{ marginTop: 0 }}>
+                The opening balance of each account at the start of the month above. SAVE replaces that month&apos;s balances; accounts left blank are removed.
+            </p>
+            <div className="table-scroll" style={{ maxHeight: "55vh" }}>
+                <table style={{ width: "100%", borderCollapse: "collapse" }}>
+                    <thead><tr>
+                        <th style={th}>Code</th><th style={th}>Account Name</th><th style={th}>Type</th>
+                        <th style={{ ...th, textAlign: "right" }}>Debit</th><th style={{ ...th, textAlign: "right" }}>Credit</th>
+                    </tr></thead>
+                    <tbody>
+                        {loading && <tr><td colSpan={5} style={{ ...td, textAlign: "center" }}>Loading…</td></tr>}
+                        {!loading && list.map((a) => (
+                            <tr key={a.code} style={has(a.code) ? { background: "rgba(37, 99, 235, .05)" } : undefined}>
+                                <td style={{ ...td, fontWeight: 700 }} className="mono">{a.code}</td>
+                                <td style={{ ...td, whiteSpace: "normal" }}>{a.name}</td>
+                                <td style={td}><span className={`badge badge-${TYPE_TONE[typeOf(a)] || "gray"}`}>{typeOf(a) || "—"}</span></td>
+                                <td style={{ ...td, textAlign: "right" }}>
+                                    <input className="input" style={inp} inputMode="decimal" value={vals[a.code]?.debit ?? ""} placeholder="0.00"
+                                        onChange={(e) => setVal(a.code, "debit", e.target.value)} aria-label={`Debit ${a.code}`} />
+                                </td>
+                                <td style={{ ...td, textAlign: "right" }}>
+                                    <input className="input" style={inp} inputMode="decimal" value={vals[a.code]?.credit ?? ""} placeholder="0.00"
+                                        onChange={(e) => setVal(a.code, "credit", e.target.value)} aria-label={`Credit ${a.code}`} />
+                                </td>
+                            </tr>
+                        ))}
+                        {!loading && !list.length && <tr><td colSpan={5} style={{ ...td, textAlign: "center", opacity: 0.7 }}>No accounts.</td></tr>}
+                    </tbody>
+                </table>
+            </div>
+        </Modal>
+    );
 }
