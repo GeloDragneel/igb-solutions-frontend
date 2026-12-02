@@ -5,6 +5,7 @@ import Header from "./Header";
 import OpenTabs, { KeepAliveOutlet } from "./OpenTabs";
 import { metaFor } from "./routesMeta";
 import SeasonTheme from "./SeasonTheme";
+import ClassificationGuard from "./ClassificationGuard";
 export default function Layout() {
   const { pathname } = useLocation();
   const meta = metaFor(pathname) || { title: "Page not found", crumbs: ["Accounting", "Not found"] };
@@ -39,8 +40,10 @@ export default function Layout() {
         <div className="crumbbar">
           <OpenTabs ready={ready} />
         </div>
-
         <main className="content">
+          {/* sales above the client's classification bracket → banner (and a forced popup for the client owner) */}
+          {ready && <ClassificationGuard />}
+
           {/* pages mount only after the first OK; later checks just hide them (open tabs are kept) */}
           {everReady && (
             <div style={{ display: ready ? "contents" : "none" }}>
