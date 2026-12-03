@@ -1,14 +1,22 @@
 // Task → POS  (full screen, opens in its own browser tab: /pos)
-// Stock Items only · Cash / GCash / Card / split · 58/80mm receipt · shift open/close · sales list (reprint / void)
+// Every Item Class (Setup → Products): Stock · Master Stock (variants) · Serialized (serial no.) · Assembly · Non-stock / Service
+// Sold by Quantity and/or Fixed amount (₱) · Unit List prices (PCS / BOX …) · Cash / GCash / Card / split · 58/80mm receipt · shift open/close · sales list (reprint / void)
 // Every sale = Sales Invoice (PAID) + Collection per payment, so it shows in Sales, Banking, VAT and Inventory reports.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useAuth, apiFetch, apiBlob } from "../../context/AuthContext";
 import "./pos.css";
+import "./PosClasses.css";
 
 const peso = (v) => `₱${(Number(v) || 0).toLocaleString("en-PH", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const n2 = (v) => (Number(v) || 0).toLocaleString("en-PH", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const qtyText = (v) => String(Math.round((Number(v) || 0) * 10000) / 10000);
 const r2 = (v) => Math.round((Number(v) || 0) * 100) / 100;
+// cart line key: item + variant + unit (+ "s" for a serial-number line)
+const keyOf = (item, o = {}) => [item.id, o.variant?.id || "", o.unit?.unit_type_id || "", o.serials ? "s" : ""].join("|");
+const baseOf = (l) => l.qty * (l.unit?.value || 1);                       // qty in base units (BOX of 12 → 12)
+const lineName = (l) => [l.item.name, l.variant ? `(${l.variant.label})` : "", l.unit && l.item.units?.length > 1 ? `· ${l.unit.name}` : ""].filter(Boolean).join(" ");
+const avail = (i) => (i.track === false ? Infinity : i.stock);            // Non-stock / Service: never "Out"
+const needsPick = (i) => (i.kind === "master" && i.variants > 0) || (i.units?.length || 0) > 1;
 const METHODS = [
     { key: "cash", label: "Cash", color: "#16a34a" },
     { key: "gcash", label: "GCash", color: "#0a6cff" },
@@ -273,7 +281,11 @@ export default function Pos() {
     const [cart, setCart] = useState([]);             // [{ item, qty, price, discount }]
     const [customerId, setCustomerId] = useState("");    // "" walk-in · "12" customer · "e:5" employee
     const [empType, setEmpType] = useState("charge");      // charge · allowance
-    const [orderDisc, setOrderDisc] = useState(null); // { type: "pct"|"amt", value }
+    const [orderDisc, setOrderDisc] = useState(null); // (old order discount – replaced by Discount Type)
+    // Discount Type = Setup → Discount List (same as Task → Sales): line discount = amount net of VAT × rate
+    const [discounts, setDiscounts] = useState([]);
+    const [discType, setDiscType] = useState(null);   // { id, description, value }
+    useEffect(() => { apiFetch("/discount-list").then((r) => setDiscounts(Array.isArray(r) ? r : [])).catch(() => { }); }, [user?.id, user?.caid]);
     const [dlg, setDlg] = useState(null);             // pay · receipt · shift · sales · settings · disc · close
     const [receipt, setReceipt] = useState(null);     // sale to show / print
     const [printSale, setPrintSale] = useState(null); // sale being printed
@@ -306,61 +318,123 @@ export default function Pos() {
     const needsSetup = settings && (!settings.ar_account || !settings.cash_account);
 
     /* ---------- items ---------- */
-    const inCart = useMemo(() => Object.fromEntries(cart.map((l) => [l.item.id, l.qty])), [cart]);
+    // per item: everything in the cart, in base units
+    const inCart = useMemo(() => cart.reduce((m, l) => ({ ...m, [l.item.id]: (m[l.item.id] || 0) + baseOf(l) }), {}), [cart]);
     const shown = useMemo(() => {
         const q = query.trim().toLowerCase();
         return items.filter((i) => {
-            if (filter === "stock" && i.stock <= 0) return false;
-            if (filter === "low" && !(i.stock > 0 && i.stock <= 5)) return false;
-            if (filter === "out" && i.stock > 0) return false;
+            if (filter === "stock" && avail(i) <= 0) return false;
+            if (filter === "low" && !(avail(i) > 0 && avail(i) <= 5)) return false;
+            if (filter === "out" && avail(i) > 0) return false;
             return !q || `${i.name} ${i.code} ${i.upc}`.toLowerCase().includes(q);
         });
     }, [items, query, filter]);
     const counts = useMemo(() => ({
         all: items.length,
-        stock: items.filter((i) => i.stock > 0).length,
-        low: items.filter((i) => i.stock > 0 && i.stock <= 5).length,
-        out: items.filter((i) => i.stock <= 0).length,
+        stock: items.filter((i) => avail(i) > 0).length,
+        low: items.filter((i) => avail(i) > 0 && avail(i) <= 5).length,
+        out: items.filter((i) => avail(i) <= 0).length,
     }), [items]);
 
-    const add = useCallback((item, n = 1) => {
-        const have = (inCart[item.id] || 0) + n;
-        if (!settings?.allow_negative && have > item.stock + 1e-9) {
+    // o = { unit, variant, serials, price } – picked in the item's dialog (Unit List / variant / serial numbers)
+    const add = useCallback((item, n = 1, o = {}) => {
+        const unitVal = o.unit?.value || 1;
+        const have = (inCart[item.id] || 0) + n * unitVal;
+        if (!settings?.allow_negative && have > avail(item) + 1e-9) {
             notify(item.stock > 0 ? `Only ${qtyText(item.stock)} left of ${item.name}.` : `${item.name} is out of stock.`, "error");
             return;
         }
+        const key = keyOf(item, o);
+        const price = o.price ?? o.variant?.price ?? (o.unit?.price || undefined) ?? item.price;
         setCart((c) => {
-            const i = c.findIndex((l) => l.item.id === item.id);
-            if (i < 0) return [...c, { item, qty: n, price: item.price, discount: 0 }];
+            const i = c.findIndex((l) => l.key === key);
+            if (i < 0) return [...c, { key, item, qty: n, price, discount: 0, unit: o.unit || null, variant: o.variant || null, serials: o.serials || null }];
             const next = [...c];
-            next[i] = { ...next[i], qty: next[i].qty + n };
+            next[i] = { ...next[i], qty: next[i].qty + n, serials: o.serials ? [...(next[i].serials || []), ...o.serials] : next[i].serials };
             return next;
         });
     }, [inCart, settings?.allow_negative, notify]);
 
-    const setQty = (id, qty) => {
-        const line = cart.find((l) => l.item.id === id);
+    const setQty = (key, qty) => {
+        const line = cart.find((l) => l.key === key);
         if (!line) return;
         const q = Math.max(0, Math.round((Number(qty) || 0) * 10000) / 10000);
-        if (q === 0) return setCart((c) => c.filter((l) => l.item.id !== id));
-        if (!settings?.allow_negative && q > line.item.stock + 1e-9) return notify(`Only ${qtyText(line.item.stock)} left of ${line.item.name}.`, "error");
-        setCart((c) => c.map((l) => (l.item.id === id ? { ...l, qty: q } : l)));
+        if (q === 0) return setCart((c) => c.filter((l) => l.key !== key));
+        if (line.serials) return notify("Serial numbers: remove the line and pick them again.", "error");
+        const other = (inCart[line.item.id] || 0) - baseOf(line);
+        if (!settings?.allow_negative && other + q * (line.unit?.value || 1) > avail(line.item) + 1e-9) return notify(`Only ${qtyText(line.item.stock)} left of ${line.item.name}.`, "error");
+        setCart((c) => c.map((l) => (l.key === key ? { ...l, qty: q } : l)));
     };
-    const patchLine = (id, patch) => setCart((c) => c.map((l) => (l.item.id === id ? { ...l, ...patch } : l)));
+    const patchLine = (key, patch) => setCart((c) => c.map((l) => (l.key === key ? { ...l, ...patch } : l)));
+
+    // tap an item: serial numbers → variant / unit → ₱ amount or quantity → add
+    const proceed = (item, o = {}) => {
+        const byAmt = item.sold_by_amount === undefined ? askQty : item.sold_by_amount;
+        if (byAmt) setDlg({ kind: "qty", id: item.id, o });
+        else add(item, 1, o);
+    };
+    const tap = (item) => {
+        if (item.kind === "serial" && item.serials > 0) return setDlg({ kind: "serial", id: item.id });
+        if (needsPick(item)) return setDlg({ kind: "pick", id: item.id });
+        proceed(item, item.units?.length === 1 ? { unit: item.units[0] } : {});
+    };
 
     // barcode / code: exact match on Enter adds it
+    // barcode / item code → 1 piece at its price, no popup · the same code again = +1 on the same line
+    // (a Serialized item still asks which serial number)
+    const scanCode = (raw) => {
+        const q = String(raw || "").trim().toLowerCase();
+        if (!q) return false;
+        const hit = items.find((i) => i.upc.toLowerCase() === q || i.code.toLowerCase() === q);
+        if (!hit) { notify(`No item for barcode "${String(raw).trim()}".`, "error"); return false; }
+        if (hit.kind === "serial" && hit.serials > 0) setDlg({ kind: "serial", id: hit.id });
+        else add(hit, 1, hit.units?.length ? { unit: hit.units[0] } : {});
+        return true;
+    };
+    // Enter in the search box: a barcode / code adds it · one match left adds it · else the box just filters
     const onSearchKey = (e) => {
         if (e.key !== "Enter") return;
-        const q = query.trim().toLowerCase();
+        const q = query.trim();
         if (!q) return;
-        const hit = items.find((i) => i.upc.toLowerCase() === q || i.code.toLowerCase() === q) || (shown.length === 1 ? shown[0] : null);
-        if (hit) { add(hit); setQuery(""); } else notify(`No item for "${query.trim()}".`, "error");
+        const exact = items.some((i) => i.upc.toLowerCase() === q.toLowerCase() || i.code.toLowerCase() === q.toLowerCase());
+        if (exact) { scanCode(q); setQuery(""); return; }
+        if (shown.length === 1) { const one = shown[0]; setQuery(""); add(one, 1, one.units?.length ? { unit: one.units[0] } : {}); return; }
+        notify(`No item for "${q}".`, "error");
     };
+    // scanner anywhere on the screen (no need to click the search box): fast keys + Enter = a barcode
+    const scanRef = useRef({ buf: "", at: 0 });
+    const scanFn = useRef(scanCode);
+    scanFn.current = scanCode;
+    useEffect(() => {
+        const onKey = (e) => {
+            const t = e.target;
+            const typing = t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable);
+            if (typing || dlg || e.ctrlKey || e.altKey || e.metaKey) return;      // the search box / dialogs handle their own keys
+            const now = Date.now();
+            const st = scanRef.current;
+            if (now - st.at > 80) st.buf = "";                                   // a person types slower than a scanner
+            st.at = now;
+            if (e.key === "Enter") {
+                if (st.buf.length >= 3) { e.preventDefault(); scanFn.current(st.buf); }
+                st.buf = "";
+            } else if (e.key.length === 1) {
+                st.buf += e.key;
+            }
+        };
+        window.addEventListener("keydown", onKey);
+        return () => window.removeEventListener("keydown", onKey);
+    }, [dlg]);
 
     /* ---------- totals ---------- */
-    const lineAmt = (l) => r2(l.qty * l.price - (Number(l.discount) || 0));
+    // Discount Type picked → every line: (qty × price, net of VAT when VATable) × rate · else the line's own discount
+    const discOf = (l) => {
+        if (!discType) return Number(l.discount) || 0;
+        const g = l.qty * l.price;
+        return r2((l.item.vat_type === "vatable" ? g / 1.12 : g) * ((Number(discType.value) || 0) / 100));
+    };
+    const lineAmt = (l) => r2(l.qty * l.price - discOf(l));
     const gross = r2(cart.reduce((a, l) => a + l.qty * l.price, 0));
-    const lineDisc = r2(cart.reduce((a, l) => a + (Number(l.discount) || 0), 0));
+    const lineDisc = r2(cart.reduce((a, l) => a + discOf(l), 0));
     const beforeOrder = r2(gross - lineDisc);
     const orderDiscAmt = !orderDisc ? 0 : r2(Math.min(beforeOrder, orderDisc.type === "pct" ? beforeOrder * (Number(orderDisc.value) || 0) / 100 : Number(orderDisc.value) || 0));
     // order discount is spread over the lines (biggest line takes the rounding)
@@ -377,12 +451,12 @@ export default function Pos() {
         out[big] = { ...out[big], extra: left };
         return out;
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [cart, orderDiscAmt, beforeOrder]);
+    }, [cart, orderDiscAmt, beforeOrder, discType]);
     const total = r2(beforeOrder - orderDiscAmt);
     const vat = r2(lines.filter((l) => l.item.vat_type === "vatable").reduce((a, l) => a + (lineAmt(l) - l.extra) * 12 / 112, 0));
     const itemCount = cart.reduce((a, l) => a + l.qty, 0);
 
-    const clearSale = () => { setCart([]); setOrderDisc(null); setCustomerId(""); setEmpType("charge"); };
+    const clearSale = () => { setCart([]); setOrderDisc(null); setDiscType(null); setCustomerId(""); setEmpType("charge"); };
 
     /* ---------- keyboard ---------- */
     useEffect(() => {
@@ -488,17 +562,20 @@ export default function Pos() {
                         </div>
                         <div className={`pos-grid ${shown.length <= 12 ? "is-few" : ""}`}>
                             {shown.map((i) => {
-                                const out = i.stock <= 0 && !settings?.allow_negative;
+                                const out = avail(i) <= 0 && !settings?.allow_negative;
                                 const n = inCart[i.id];
+                                const tag = i.kind === "master" && i.variants ? `${i.variants} variants` : i.kind === "serial" ? "Serial no." : i.kind === "assembly" ? "Assembly" : i.units?.length > 1 ? `${i.units.length} units` : i.sold_by_amount ? "By amount ₱" : "";
                                 return (
-                                    <button key={i.id} className={`pos-item ${out ? "is-out" : ""} ${n ? "is-in" : ""}`} onClick={() => (askQty ? setDlg({ kind: "qty", id: i.id }) : add(i))} disabled={out} title={i.name}>
+                                    <button key={i.id} className={`pos-item ${out ? "is-out" : ""} ${n ? "is-in" : ""}`} onClick={() => tap(i)} disabled={out} title={i.name}>
                                         <Thumb item={i} />
                                         {n ? <span className="pos-item-n">{qtyText(n)}</span> : null}
-                                        <span className={`pos-stock ${i.stock <= 0 ? "is-zero" : i.stock <= 5 ? "is-low" : ""}`}>{i.stock <= 0 ? "Out" : `${(Math.round(i.stock * 100) / 100).toLocaleString("en-PH")} left`}</span>
+                                        {i.track === false
+                                            ? <span className="pos-stock is-svc">{i.kind === "service" ? "Service" : "Non-stock"}</span>
+                                            : <span className={`pos-stock ${i.stock <= 0 ? "is-zero" : i.stock <= 5 ? "is-low" : ""}`}>{i.stock <= 0 ? "Out" : `${(Math.round(i.stock * 100) / 100).toLocaleString("en-PH")} left`}</span>}
                                         <div className="pos-item-body">
                                             <b>{i.name}</b>
-                                            <small>{i.code}</small>
-                                            <strong>{peso(i.price)}</strong>
+                                            <small>{i.code}{tag && <em className="pos-item-tag">{tag}</em>}</small>
+                                            <strong>{i.units?.length > 1 ? `from ${peso(Math.min(...i.units.map((u) => u.price || i.price)))}` : peso(i.price)}</strong>
                                         </div>
                                     </button>
                                 );
@@ -506,7 +583,7 @@ export default function Pos() {
                             {!shown.length && (
                                 <div className="pos-empty">
                                     <Ico n="search" s={28} />
-                                    <p>{items.length ? "No item matches." : "No Stock Items yet. Add them in Setup → Products (Item Class: Stock Item)."}</p>
+                                    <p>{items.length ? "No item matches." : "No products yet. Add them in Setup → Products."}</p>
                                 </div>
                             )}
                         </div>
@@ -522,7 +599,11 @@ export default function Pos() {
                             {cart.length > 0 && <button className="pos-link-danger" onClick={clearSale}><Ico n="trash" s={15} />Clear</button>}
                         </div>
 
-                        <CustomerPick customers={customers} employees={employees} value={customerId} onChange={setCustomerId} />
+                        <CustomerPick customers={customers} employees={employees} value={customerId} onChange={setCustomerId} notify={notify}
+                            onAdded={(c) => {
+                                setBoot((b) => ({ ...b, customers: [...(b.customers || []).filter((x) => x.id !== c.id), c].sort((x, y) => x.name.localeCompare(y.name)) }));
+                                setCustomerId(String(c.id));
+                            }} />
                         {employee && (
                             <div className="pos-emp-type">
                                 {EMP_TYPES.map((t) => (
@@ -541,34 +622,43 @@ export default function Pos() {
                                 </div>
                             )}
                             {lines.map((l) => (
-                                <div key={l.item.id} className="pos-line">
+                                <div key={l.key} className="pos-line pos-line-v2">
                                     <Thumb item={l.item} size="sm" />
-                                    <div className="pos-line-mid">
-                                        <b title={l.item.name}>{l.item.name}</b>
-                                        <div className="pos-line-sub">
-                                            <span>{peso(l.price)}</span>
-                                            {Number(l.discount) > 0 && <span className="pos-disc">−{n2(l.discount)}</span>}
-                                            <button className="pos-mini" onClick={() => setDlg({ kind: "line", id: l.item.id })}><Ico n="tag" s={12} />Edit</button>
+                                    <div className="pl-main">
+                                        {/* row 1: name · line total (tap the name to edit price / discount) */}
+                                        <div className="pl-top">
+                                            <button type="button" className="pl-name" title={`${lineName(l)} – tap to edit`} onClick={() => setDlg({ kind: "line", id: l.key })}>{lineName(l)}</button>
+                                            <strong className="pl-amt">{n2(lineAmt(l))}</strong>
+                                        </div>
+                                        {l.serials?.length > 0 && <small className="pos-line-sn" title={l.serials.map((x) => x.serial_no).join(", ")}>SN: {l.serials.map((x) => x.serial_no).join(", ")}</small>}
+                                        {/* row 2: price (− discount) · quantity */}
+                                        <div className="pl-bot">
+                                            <span className="pl-meta">
+                                                {peso(l.price)}{l.unit && l.item.units?.length > 1 ? ` / ${l.unit.name}` : ""}
+                                                {discOf(l) > 0 && <em className="pl-disc">−{n2(discOf(l))}</em>}
+                                            </span>
+                                            {l.serials ? (
+                                                <span className="pl-qty-fixed">× {qtyText(l.qty)}</span>
+                                            ) : (
+                                                <div className="pos-qty pl-qty">
+                                                    <button onClick={() => setQty(l.key, l.qty - 1)} aria-label="Less"><Ico n="minus" s={13} /></button>
+                                                    <button className="pos-qty-val" onClick={() => setDlg({ kind: "qty", id: l.item.id, key: l.key, edit: true })} aria-label="Quantity">{qtyText(l.qty)}</button>
+                                                    <button onClick={() => setQty(l.key, l.qty + 1)} aria-label="More"><Ico n="plus" s={13} /></button>
+                                                </div>
+                                            )}
                                         </div>
                                     </div>
-                                    <div className="pos-qty">
-                                        <button onClick={() => setQty(l.item.id, l.qty - 1)} aria-label="Less"><Ico n="minus" s={14} /></button>
-                                        <button className="pos-qty-val" onClick={() => setDlg({ kind: "qty", id: l.item.id, edit: true })} aria-label="Quantity">{qtyText(l.qty)}</button>
-                                        <button onClick={() => setQty(l.item.id, l.qty + 1)} aria-label="More"><Ico n="plus" s={14} /></button>
-                                    </div>
-                                    <strong className="pos-line-amt">{n2(lineAmt(l))}</strong>
                                 </div>
                             ))}
                         </div>
 
                         <div className="pos-sum">
                             <div><span>Subtotal</span><span>{n2(gross)}</span></div>
-                            {lineDisc > 0 && <div className="is-disc"><span>Item discounts</span><span>−{n2(lineDisc)}</span></div>}
-                            <div className={orderDiscAmt ? "is-disc" : ""}>
+                            <div className={lineDisc > 0 ? "is-disc" : ""}>
                                 <button className="pos-mini" onClick={() => setDlg("disc")} disabled={!cart.length}>
-                                    <Ico n="tag" s={12} />{orderDisc ? `Discount ${orderDisc.type === "pct" ? `${orderDisc.value}%` : ""}` : "Add discount"}
+                                    <Ico n="tag" s={12} />{discType ? `${discType.description} ${Number(discType.value)}%` : "Discount Type"}
                                 </button>
-                                <span>{orderDiscAmt ? `−${n2(orderDiscAmt)}` : "0.00"}</span>
+                                <span>{lineDisc > 0 ? `−${n2(lineDisc)}` : "0.00"}</span>
                             </div>
                             <div className="is-muted"><span>VAT (incl.)</span><span>{n2(vat)}</span></div>
                             <div className="pos-total"><span>Total</span><span>{peso(total)}</span></div>
@@ -584,16 +674,20 @@ export default function Pos() {
 
             {/* ===== dialogs ===== */}
             {dlg === "pay" && (
-                <PayDialog total={total} shift={shift} customerId={employee ? "" : customerId} employee={employee} empType={empType} lines={lines} methods={METHODS}
+                <PayDialog total={total} shift={shift} customerId={employee ? "" : customerId} employee={employee} empType={empType} methods={METHODS}
+                    lines={lines.map((l) => ({ ...l, discount_eff: discOf(l) }))} discTypeId={discType?.id}
                     onClose={() => setDlg(null)}
                     onPaid={(sale) => {
                         setDlg("receipt");
                         setReceipt(sale);
                         clearSale();
                         // stock on the cards
+                        // (assemblies / serial counts come right on the next refresh)
                         setItems((list) => list.map((i) => {
-                            const sold = sale.lines.filter((l) => l.item_id === i.id).reduce((a, l) => a + Number(l.qty), 0);
-                            return sold ? { ...i, stock: Math.round((i.stock - sold) * 10000) / 10000 } : i;
+                            const sold = sale.lines.filter((l) => l.item_id === i.id && !(l.components || []).length).reduce((a, l) => a + Number(l.base_qty ?? l.qty), 0)
+                                + sale.lines.reduce((a, l) => a + (l.components || []).filter((c) => c.item_id === i.id).reduce((x, c) => x + Number(c.qty), 0), 0);
+                            const sn = sale.lines.filter((l) => l.item_id === i.id).reduce((a, l) => a + (l.serial_ids || []).length, 0);
+                            return sold || sn ? { ...i, stock: Math.round((i.stock - sold) * 10000) / 10000, serials: Math.max(0, (i.serials || 0) - sn) } : i;
                         }));
                     }} />
             )}
@@ -614,27 +708,44 @@ export default function Pos() {
                 </Dialog>
             )}
             {dlg === "disc" && (
-                <DiscountDialog value={orderDisc} max={beforeOrder} onClose={() => setDlg(null)} onSave={(v) => { setOrderDisc(v); setDlg(null); }} />
+                <DiscountTypeDialog list={discounts} value={discType} onClose={() => setDlg(null)}
+                    preview={(rate) => r2(cart.reduce((a, l) => a + (l.item.vat_type === "vatable" ? l.qty * l.price / 1.12 : l.qty * l.price) * rate, 0))} onPick={(d) => { setDiscType(d); setOrderDisc(null); setDlg(null); }} />
             )}
             {dlg?.kind === "qty" && (() => {
-                const it = items.find((x) => x.id === dlg.id) || cart.find((l) => l.item.id === dlg.id)?.item;
-                const line = cart.find((l) => l.item.id === dlg.id);
+                const line = dlg.key ? cart.find((l) => l.key === dlg.key) : null;
+                const it = items.find((x) => x.id === dlg.id) || line?.item;
+                const o = line ? { unit: line.unit, variant: line.variant } : dlg.o || {};
+                const price = line?.price ?? o.price ?? o.variant?.price ?? (o.unit?.price || undefined) ?? it?.price;
                 return it ? (
-                    <QtyDialog item={it} price={line?.price ?? it.price} current={dlg.edit ? line?.qty || 0 : 0} edit={!!dlg.edit}
+                    <QtyDialog item={it} price={price} unitName={o.unit?.name || it.unit} current={dlg.edit ? line?.qty || 0 : 0} edit={!!dlg.edit}
                         onClose={() => setDlg(null)}
                         onSave={(q) => {
-                            if (dlg.edit) setQty(it.id, q);
-                            else add(it, q);
+                            if (dlg.edit) setQty(dlg.key, q);
+                            else add(it, q, o);
                             setDlg(null);
                         }} />
                 ) : null;
             })()}
+            {dlg?.kind === "pick" && (() => {
+                const it = items.find((x) => x.id === dlg.id);
+                // sold by amount → the ₱ popup next · else the quantity picked here
+                return it ? <PickDialog item={it} byAmount={!!it.sold_by_amount} onClose={() => setDlg(null)}
+                    onPick={({ qty, ...o }) => { setDlg(null); if (it.sold_by_amount) proceed(it, o); else add(it, qty || 1, o); }} /> : null;
+            })()}
+            {dlg?.kind === "serial" && (() => {
+                const it = items.find((x) => x.id === dlg.id);
+                const taken = cart.filter((l) => l.item.id === dlg.id).flatMap((l) => (l.serials || []).map((x) => x.id));
+                return it ? (
+                    <SerialDialog item={it} taken={taken} onClose={() => setDlg(null)}
+                        onPick={(list) => { setDlg(null); add(it, list.length, { serials: list, unit: it.units?.[0] }); }} />
+                ) : null;
+            })()}
             {dlg?.kind === "line" && (() => {
-                const l = cart.find((x) => x.item.id === dlg.id);
+                const l = cart.find((x) => x.key === dlg.id);
                 return l ? (
-                    <LineDialog line={l} onClose={() => setDlg(null)}
-                        onSave={(p) => { patchLine(l.item.id, p); setDlg(null); }}
-                        onRemove={() => { setCart((c) => c.filter((x) => x.item.id !== l.item.id)); setDlg(null); }} />
+                    <LineDialog line={l} discType={discType} onClose={() => setDlg(null)}
+                        onSave={(p) => { patchLine(l.key, p); setDlg(null); }}
+                        onRemove={() => { setCart((c) => c.filter((x) => x.key !== l.key)); setDlg(null); }} />
                 ) : null;
             })()}
             {dlg === "sales" && (
@@ -664,9 +775,23 @@ export default function Pos() {
 /* =========================================================
    Customer picker (Walk-in by default)
    ========================================================= */
-function CustomerPick({ customers, employees = [], value, onChange }) {
+function CustomerPick({ customers, employees = [], value, onChange, onAdded, notify }) {
     const [open, setOpen] = useState(false);
     const [q, setQ] = useState("");
+    // "+ Add new customer": { name, tin, address, busy, err }
+    const [nc, setNc] = useState(null);
+    const saveNew = async () => {
+        if (!nc?.name.trim() || nc.busy) return setNc((x) => ({ ...x, err: "Type the customer name." }));
+        setNc((x) => ({ ...x, busy: true, err: "" }));
+        try {
+            const r = await apiFetch("/pos/customers", { method: "POST", body: JSON.stringify({ name: nc.name.trim(), tin: nc.tin.trim() || null, address: nc.address.trim() || null }) });
+            onAdded?.(r.customer);
+            notify?.(r.message || "Customer added.");
+            setNc(null); setQ(""); setOpen(false);
+        } catch (e) {
+            setNc((x) => ({ ...x, busy: false, err: e.message || "Couldn't add the customer." }));
+        }
+    };
     const [tab, setTab] = useState(String(value).startsWith("e:") ? "emp" : "cust");
     const box = useRef(null);
     useEffect(() => {
@@ -712,7 +837,35 @@ function CustomerPick({ customers, employees = [], value, onChange }) {
                         })}
                         {!list.length && <li className="pos-muted" style={{ padding: 10 }}>{tab === "emp" ? "No employee found (HR → Employees of this client)." : "No customer found."}</li>}
                     </ul>
+                    {tab === "cust" && (
+                        <button type="button" className="pos-newcust-btn" onClick={() => { setNc({ name: q.trim(), tin: "", address: "", busy: false, err: "" }); setOpen(false); }}>
+                            <Ico n="plus" s={14} /> Add new customer{q.trim() ? ` "${q.trim()}"` : ""}
+                        </button>
+                    )}
                 </div>
+            )}
+            {nc && (
+                <Dialog title="New customer" onClose={() => !nc.busy && setNc(null)}
+                    footer={<>
+                        <button type="button" className="pos-btn" onClick={() => setNc(null)} disabled={nc.busy}>Cancel</button>
+                        <button type="button" className="pos-btn pos-btn-primary" onClick={saveNew} disabled={nc.busy}>{nc.busy ? "Saving…" : "Save & pick"}</button>
+                    </>}>
+                    <div className="pos-newcust">
+                        <label className="pos-field"><span>Customer name <b className="pos-req">*</b></span>
+                            <input className="pos-input" autoFocus inputMode="none" data-osk="text" autoComplete="off" value={nc.name}
+                                onChange={(e) => setNc((x) => ({ ...x, name: e.target.value, err: "" }))} onKeyDown={(e) => e.key === "Enter" && saveNew()} />
+                        </label>
+                        <label className="pos-field"><span>TIN <small className="pos-muted">(optional)</small></span>
+                            <input className="pos-input" inputMode="none" data-osk="num" autoComplete="off" value={nc.tin} placeholder="000-000-000"
+                                onChange={(e) => setNc((x) => ({ ...x, tin: e.target.value.replace(/[^\d-]/g, "").slice(0, 15) }))} />
+                        </label>
+                        <label className="pos-field"><span>Address <small className="pos-muted">(optional)</small></span>
+                            <input className="pos-input" inputMode="none" data-osk="text" autoComplete="off" value={nc.address}
+                                onChange={(e) => setNc((x) => ({ ...x, address: e.target.value }))} />
+                        </label>
+                        {nc.err && <div className="pos-err">{nc.err}</div>}
+                    </div>
+                </Dialog>
             )}
         </div>
     );
@@ -758,7 +911,7 @@ function OpenShift({ cashier, onOpened }) {
 /* =========================================================
    Payment
    ========================================================= */
-function PayDialog({ total, shift, customerId, employee, empType, lines, methods, onClose, onPaid }) {
+function PayDialog({ total, shift, customerId, employee, empType, lines, methods, discTypeId, onClose, onPaid }) {
     const [pays, setPays] = useState([]);                 // [{ method, amount, reference }]
     const [method, setMethod] = useState("cash");
     const [entry, setEntry] = useState(String(total.toFixed(2)));
@@ -808,8 +961,13 @@ function PayDialog({ total, shift, customerId, employee, empType, lines, methods
                 body: JSON.stringify({
                     shift_id: shift.id,
                     customer_id: customerId ? Number(customerId) : null,
+                    discount_type_id: discTypeId || null,
                     ...(employee ? { employee_id: employee.id, employee_type: empType } : {}),
-                    lines: lines.map((l) => ({ item_id: l.item.id, qty: l.qty, price: l.price, discount: r2((Number(l.discount) || 0) + (l.extra || 0)) })),
+                    lines: lines.map((l) => ({
+                        item_id: l.item.id, qty: l.qty, price: l.price, discount: r2((Number(l.discount_eff ?? l.discount) || 0) + (l.extra || 0)),
+                        unit_type_id: l.unit?.unit_type_id || null, variant_id: l.variant?.id || null,
+                        ...(l.serials ? { serial_ids: l.serials.map((x) => x.id) } : {}),
+                    })),
                     payments: employee ? [] : pays,
                 }),
             });
@@ -913,6 +1071,42 @@ function PayDialog({ total, shift, customerId, employee, empType, lines, methods
 /* =========================================================
    Discounts
    ========================================================= */
+/* =========================================================
+   Discount Type (Setup → Discount List) – same as Task → Sales
+   ========================================================= */
+function DiscountTypeDialog({ list, value, preview, onClose, onPick }) {
+    const tone = (name) => (/senior/i.test(name) ? "is-senior" : /pwd|disab/i.test(name) ? "is-pwd" : /member/i.test(name) ? "is-member" : "");
+    // Senior / PWD (by law) first, then the store's own discounts
+    const legal = (d) => /senior|pwd|disab/i.test(d.description || "");
+    const groups = [["Senior Citizen / PWD", list.filter(legal)], ["Store discounts", list.filter((d) => !legal(d))]].filter(([, g]) => g.length);
+    const row = (d) => {
+        const rate = (Number(d.value) || 0) / 100;
+        const on = String(value?.id) === String(d.id);
+        return (
+            <button key={d.id} type="button" className={`pos-dt-card ${tone(d.description)}${on ? " is-on" : ""}`} onClick={() => onPick(d)}>
+                <span className="pos-dt-pct">{Number(d.value)}%</span>
+                <span className="pos-dt-txt"><b>{d.description}</b><small>−{peso(preview(rate))}</small></span>
+                <span className={`pos-dt-radio${on ? " is-on" : ""}`} aria-hidden="true" />
+            </button>
+        );
+    };
+    return (
+        <Dialog title="Discount" onClose={onClose}
+            footer={<>
+                {value && <button className="pos-btn pos-btn-danger" onClick={() => onPick(null)}>Remove discount</button>}
+                <button className="pos-btn" onClick={onClose}>Close</button>
+            </>}>
+            {groups.map(([title, g]) => (
+                <section key={title} className="pos-dt-group">
+                    <p className="pos-h">{title}</p>
+                    <div className="pos-dt">{g.map(row)}</div>
+                </section>
+            ))}
+            {!list.length && <p className="pos-muted">No discounts yet – add them in Setup → Discount List.</p>}
+        </Dialog>
+    );
+}
+
 function DiscountDialog({ value, max, onClose, onSave }) {
     const [type, setType] = useState(value?.type || "pct");
     const [v, setV] = useState(value ? String(value.value) : "");
@@ -940,10 +1134,13 @@ function DiscountDialog({ value, max, onClose, onSave }) {
 }
 
 /* =========================================================
-   Fuel: enter ₱ amount or liters (decimals) for an item
+   Amount (₱) or quantity for an item – Sold by (Setup → Products)
    ========================================================= */
-function QtyDialog({ item, price, current, edit, onClose, onSave }) {
-    const [mode, setMode] = useState("amt");                       // amt · qty
+function QtyDialog({ item, price, unitName, current, edit, onClose, onSave }) {
+    // Sold by (Setup → Products): Fixed amount only → ₱ only · both → ₱ / quantity
+    const amountOnly = item.sold_by_amount && item.sold_by_qty === false;
+    const unit = String(unitName || "").trim() || "qty";
+    const [mode, setMode] = useState(item.sold_by_amount === false ? "qty" : "amt");   // amt · qty
     const [v, setV] = useState(edit && current ? String(r2(current * price)) : "");
     const num = Number(v) || 0;
     const p = Number(price) || 0;
@@ -972,23 +1169,25 @@ function QtyDialog({ item, price, current, edit, onClose, onSave }) {
                 <button className="pos-btn pos-btn-primary" onClick={save} disabled={qty <= 0}>{edit ? "Update" : "Add to sale"}</button>
             </>}>
             <div className="pos-qd">
-                <div className="pos-qd-price"><span>{peso(p)}</span> per liter</div>
-                <div className="pos-seg">
-                    <button className={mode === "amt" ? "is-on" : ""} onClick={() => switchTo("amt")}>Amount ₱</button>
-                    <button className={mode === "qty" ? "is-on" : ""} onClick={() => switchTo("qty")}>Liters / Qty</button>
-                </div>
+                <div className="pos-qd-price"><span>{peso(p)}</span> per {unit}</div>
+                {!amountOnly && (
+                    <div className="pos-seg">
+                        <button className={mode === "amt" ? "is-on" : ""} onClick={() => switchTo("amt")}>Amount ₱</button>
+                        <button className={mode === "qty" ? "is-on" : ""} onClick={() => switchTo("qty")}>Quantity ({unit})</button>
+                    </div>
+                )}
                 <div className="pos-money pos-money-xl is-target">
-                    <em>{mode === "amt" ? "₱" : "L"}</em>
+                    <em>{mode === "amt" ? "₱" : unit}</em>
                     <span className="pos-qd-val">{v || <i>0{mode === "amt" ? ".00" : ""}</i>}</span>
                 </div>
                 <div className="pos-qd-conv">
                     {mode === "amt"
-                        ? <>= <b>{qtyText(Math.round(qty * 1000) / 1000)}</b> liters</>
+                        ? <>= <b>{qtyText(Math.round(qty * 1000) / 1000)}</b> {unit}</>
                         : <>= <b>{peso(amt)}</b></>}
-                    {item.stock > 0 && <span> · {qtyText(item.stock)} left</span>}
+                    {item.track !== false && item.stock > 0 && <span> · {qtyText(item.stock)} left</span>}
                 </div>
                 <div className="pos-quick">
-                    {presets.map((x) => <button key={x} type="button" onClick={() => setV(String(x))}>{mode === "amt" ? `₱${x.toLocaleString()}` : `${x} L`}</button>)}
+                    {presets.map((x) => <button key={x} type="button" onClick={() => setV(String(x))}>{mode === "amt" ? `₱${x.toLocaleString()}` : `${x} ${unit}`}</button>)}
                 </div>
                 <NumPad onKey={(k) => setV((x) => numKey(x, k, mode === "amt" ? 2 : 3))} />
             </div>
@@ -996,22 +1195,141 @@ function QtyDialog({ item, price, current, edit, onClose, onSave }) {
     );
 }
 
-function LineDialog({ line, onClose, onSave, onRemove }) {
-    const [price, setPrice] = useState(String(line.price));
-    const [disc, setDisc] = useState(line.discount ? String(line.discount) : "");
-    const gross = (Number(price) || 0) * line.qty;
+/* =========================================================
+   Pick variant (Master Stock Item) and/or unit (Unit List: PCS / BOX …)
+   ========================================================= */
+function PickDialog({ item, byAmount, onClose, onPick }) {
+    const wantVar = item.kind === "master" && item.variants > 0;
+    const units = item.units || [];
+    const [opts, setOpts] = useState(wantVar ? null : { variants: [] });
+    const [err, setErr] = useState("");
+    const [variant, setVariant] = useState(null);
+    const [unit, setUnit] = useState(units[0] || null);
+    const [qty, setQty] = useState("1");
+    const fresh = useRef(true);                                   // the first key replaces the 1
+    useEffect(() => {
+        if (!wantVar) return;
+        apiFetch(`/pos/items/${item.id}/options`).then(setOpts).catch((e) => setErr(e.message || "Couldn't load the variants."));
+    }, [item.id, wantVar]);
+    const price = variant?.price ?? (unit?.price || undefined) ?? item.price;
+    const q = Math.round((Number(qty) || 0) * 10000) / 10000;
+    const ok = (!wantVar || variant) && (units.length < 2 || unit) && (byAmount || q > 0);
     return (
-        <Dialog title={line.item.name} onClose={onClose}
+        <Dialog title={item.name} onClose={onClose}
+            footer={<>
+                <button className="pos-btn" onClick={onClose}>Cancel</button>
+                <button className="pos-btn pos-btn-primary" disabled={!ok} onClick={() => onPick({ variant, unit, price, qty: q })}>
+                    {byAmount ? `Next · ${peso(price)}` : `Add to sale · ${peso(price * q)}`}
+                </button>
+            </>}>
+            {err && <div className="pos-err">{err}</div>}
+            {wantVar && (
+                <>
+                    <p className="pos-h">Variant</p>
+                    {!opts ? <div className="pos-spinner" /> : (
+                        <div className="pos-opts">
+                            {opts.variants.map((v) => (
+                                <button key={v.id} type="button" className={variant?.id === v.id ? "is-on" : ""} onClick={() => setVariant(v)}>
+                                    <b>{v.label || v.sku || "—"}</b>
+                                    <small>{peso(v.price ?? (unit?.price || undefined) ?? item.price)}</small>
+                                </button>
+                            ))}
+                            {!opts.variants.length && <p className="pos-muted">No active variants.</p>}
+                        </div>
+                    )}
+                </>
+            )}
+            {units.length > 1 && (
+                <>
+                    <p className="pos-h">Unit</p>
+                    <div className="pos-opts">
+                        {units.map((u) => (
+                            <button key={u.unit_type_id} type="button" className={unit?.unit_type_id === u.unit_type_id ? "is-on" : ""} onClick={() => setUnit(u)}>
+                                <b>{u.name}</b>
+                                <small>{peso(u.price || item.price)}{u.value !== 1 ? ` · ${qtyText(u.value)} pcs` : ""}</small>
+                            </button>
+                        ))}
+                    </div>
+                </>
+            )}
+            {!byAmount && (
+                <>
+                    <p className="pos-h">Quantity</p>
+                    <div className="pos-pick-qty">
+                        <button type="button" onClick={() => { fresh.current = false; setQty(String(Math.max(1, Math.round((q - 1) * 10000) / 10000))); }} aria-label="Less"><Ico n="minus" s={18} /></button>
+                        <div className="pos-money is-target"><em>{unit?.name || item.unit || "qty"}</em><span className="pos-qd-val">{qty || <i>0</i>}</span></div>
+                        <button type="button" onClick={() => { fresh.current = false; setQty(String(Math.round((q + 1) * 10000) / 10000)); }} aria-label="More"><Ico n="plus" s={18} /></button>
+                    </div>
+                    <NumPad onKey={(k) => { const f = fresh.current; fresh.current = false; setQty((x) => numKey(f && k !== "⌫" && k !== "clear" ? "" : x, k, 3)); }} />
+                </>
+            )}
+        </Dialog>
+    );
+}
+
+/* =========================================================
+   Serialized Stock Item: pick the serial number(s) in stock
+   ========================================================= */
+function SerialDialog({ item, taken, onClose, onPick }) {
+    const [list, setList] = useState(null);
+    const [err, setErr] = useState("");
+    const [q, setQ] = useState("");
+    const [sel, setSel] = useState([]);
+    useEffect(() => {
+        apiFetch(`/pos/items/${item.id}/options`).then((r) => setList((r.serials || []).filter((x) => !taken.includes(x.id))))
+            .catch((e) => setErr(e.message || "Couldn't load the serial numbers."));
+    }, [item.id]); // eslint-disable-line react-hooks/exhaustive-deps
+    const shown = (list || []).filter((x) => !q.trim() || x.serial_no.toLowerCase().includes(q.trim().toLowerCase()));
+    const toggle = (x) => setSel((s) => (s.some((y) => y.id === x.id) ? s.filter((y) => y.id !== x.id) : [...s, x]));
+    return (
+        <Dialog title={`${item.name} · serial no.`} onClose={onClose}
+            footer={<>
+                <span className="pos-foot-note">{sel.length} picked · {peso(sel.length * item.price)}</span>
+                <button className="pos-btn" onClick={onClose}>Cancel</button>
+                <button className="pos-btn pos-btn-primary" disabled={!sel.length} onClick={() => onPick(sel)}>Add to sale</button>
+            </>}>
+            {err && <div className="pos-err">{err}</div>}
+            <input className="pos-input" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search or scan the serial number…" autoFocus
+                onKeyDown={(e) => {
+                    if (e.key !== "Enter") return;
+                    const hit = (list || []).find((x) => x.serial_no.toLowerCase() === q.trim().toLowerCase());
+                    if (hit) { if (!sel.some((y) => y.id === hit.id)) toggle(hit); setQ(""); }
+                }} />
+            {!list ? <div className="pos-spinner" style={{ marginTop: 14 }} /> : (
+                <div className="pos-sn-list">
+                    {shown.map((x) => {
+                        const on = sel.some((y) => y.id === x.id);
+                        return (
+                            <button key={x.id} type="button" className={on ? "is-on" : ""} onClick={() => toggle(x)}>
+                                <span className="pos-sn-box">{on ? "✓" : ""}</span>{x.serial_no}
+                            </button>
+                        );
+                    })}
+                    {!shown.length && <p className="pos-muted">{list.length ? "No match." : "No serial numbers in stock."}</p>}
+                </div>
+            )}
+        </Dialog>
+    );
+}
+
+function LineDialog({ line, discType, onClose, onSave, onRemove }) {
+    const [price, setPrice] = useState(String(line.price));
+    const [own, setDisc] = useState(line.discount ? String(line.discount) : "");
+    const gross = (Number(price) || 0) * line.qty;
+    // Discount Type on the sale → this line's discount follows it (same as Sales)
+    const disc = discType ? String(r2((line.item.vat_type === "vatable" ? gross / 1.12 : gross) * ((Number(discType.value) || 0) / 100))) : own;
+    return (
+        <Dialog title={lineName(line)} onClose={onClose}
             footer={<>
                 <button className="pos-btn pos-btn-danger" onClick={onRemove}><Ico n="trash" s={15} />Remove</button>
-                <button className="pos-btn pos-btn-primary" onClick={() => onSave({ price: Number(price) || 0, discount: Math.min(gross, Number(disc) || 0) })}>Save</button>
+                <button className="pos-btn pos-btn-primary" onClick={() => onSave({ price: Number(price) || 0, discount: discType ? line.discount : Math.min(gross, Number(disc) || 0) })}>Save</button>
             </>}>
             <div className="pos-two">
                 <label className="pos-field"><span>Price</span>
                     <div className="pos-money"><em>₱</em><input inputMode="none" data-osk="num" autoComplete="off" value={price} onChange={(e) => setPrice(e.target.value.replace(/[^\d.]/g, ""))} /></div>
                 </label>
-                <label className="pos-field"><span>Discount (₱, this line)</span>
-                    <div className="pos-money"><em>₱</em><input autoFocus inputMode="none" data-osk="num" autoComplete="off" value={disc} placeholder="0.00" onChange={(e) => setDisc(e.target.value.replace(/[^\d.]/g, ""))} /></div>
+                <label className="pos-field"><span>{discType ? `Discount (${discType.description} ${Number(discType.value)}%)` : "Discount (₱, this line)"}</span>
+                    <div className="pos-money"><em>₱</em><input autoFocus={!discType} readOnly={!!discType} inputMode="none" data-osk="num" autoComplete="off" value={disc} placeholder="0.00" onChange={(e) => setDisc(e.target.value.replace(/[^\d.]/g, ""))} /></div>
                 </label>
             </div>
             <p className="pos-muted" style={{ marginTop: 10 }}>{qtyText(line.qty)} × {n2(Number(price) || 0)} = {n2(gross)} · Line total <b>{peso(gross - Math.min(gross, Number(disc) || 0))}</b></p>
@@ -1222,7 +1540,7 @@ function SettingsDialog({ settings, accounts, onClose, onSaved, notify, askQty, 
             </label>
             <label className="pos-check">
                 <input type="checkbox" checked={!!askQty} onChange={(e) => setAskQty(e.target.checked)} />
-                <span>Ask amount (₱) or liters when an item is tapped <small className="pos-muted">(fuel · this device)</small></span>
+                <span>Ask amount (₱) or quantity when an item is tapped <small className="pos-muted">(only items with no "Sold by" in Setup → Products · this device)</small></span>
             </label>
         </Dialog>
     );

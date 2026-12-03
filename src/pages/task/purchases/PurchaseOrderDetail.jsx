@@ -152,7 +152,7 @@ function invoiceCalc(f, atcList) {
 
 const GRID_COLS = [
     { key: "itemId", label: "Item ID", width: "12%", type: "item", required: true },
-    { key: "accountCode", label: "Accounts", width: "13%", type: "select", required: true },
+    { key: "accountCode", label: "Purchase Order Account", width: "13%", type: "select", required: true },
     { key: "taxTypeId", label: "Tax Type", width: "9%", type: "tax" },
     { key: "qty", label: "Qty", width: "5%", type: "num" },
     { key: "price", label: "Price", width: "8%", type: "num", required: true },
@@ -578,7 +578,7 @@ function InvoiceForm({ lookups, setLookups, data, onReload }) {
         if (!f.date) e.date = "PO Date is required.";
         if (!/^\d{4}-\d{2}$/.test(f.declaredMonth)) e.declaredMonth = "Declared Month is required.";
         if (!String(f.documentNo || "").trim()) e.documentNo = "PO Number is required.";
-        if (!String(f.accountCode || "").trim()) e.accountCode = "Accounts is required.";
+        if (!String(f.accountCode || "").trim()) e.accountCode = "Cash / Bank / AP Account is required.";
 
         const lockedMonths = []; // a PO has no declared month
         if (
@@ -843,9 +843,9 @@ function InvoiceForm({ lookups, setLookups, data, onReload }) {
                                     </Row>
                                     <Row label="Ship To">{termSelect("ship_to", "shipToId", "Ship To")}</Row>
                                     <Row label="Delivery Method">{termSelect("delivery_methods", "deliveryMethodId", "Delivery Method")}</Row>
-                                    <Row label="Accounts" required error={errors.accountCode}>
+                                    <Row label="Cash / Bank / AP" required error={errors.accountCode}>
                                         <div className={err("accountCode")}>
-                                            <SearchSelect value={f.accountCode} onChange={(v) => set("accountCode", v)} options={debitOpts} aria-label="Accounts"
+                                            <SearchSelect value={f.accountCode} onChange={(v) => set("accountCode", v)} options={debitOpts} aria-label="Cash / Bank / AP Account"
                                                 onAddNew={(typed) => setNewAccount({ row: null, name: typed || "" })} addNewLabel="New Account" />
                                         </div>
                                     </Row>
@@ -2020,7 +2020,7 @@ export function TicketViewModal({ ticketNo, onClose }) {
                                 <dt>Vendor</dt><dd>{m.customer_name}</dd>
                                 <dt>PO Date</dt><dd>{m.transaction_date}</dd>
                                 <dt>PO Number</dt><dd>{m.document_no || "—"}</dd>
-                                <dt>Accounts</dt><dd>{m.account_code ? `${m.account_code} - ${m.account_name}` : "—"}</dd>
+                                <dt>Cash / Bank / AP</dt><dd>{m.account_code ? `${m.account_code} - ${m.account_name}` : "—"}</dd>
                                 <dt>Attachment</dt><dd className="tv-ellipsis" title={m.attachment || ""}>{m.attachment || "—"}</dd>
                                 {m.remarks && (<><dt>Remarks</dt><dd>{m.remarks}</dd></>)}
                             </dl>
@@ -2049,7 +2049,7 @@ export function TicketViewModal({ ticketNo, onClose }) {
                                 <thead>
                                     <tr>
                                         <th>Item</th>
-                                        <th>Accounts</th>
+                                        <th>Purchase Order Account</th>
                                         <th className="ta-right">Qty</th>
                                         <th className="ta-right">Price</th>
                                         <th className="ta-right">Total</th>

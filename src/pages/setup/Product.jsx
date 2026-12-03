@@ -259,6 +259,8 @@ export function ProductForm({ record, opts: optsProp, accounts, defaultName = ""
     service_rate: record?.service_rate || "Per job",
     service_duration_value: record?.service_duration_value ?? "",
     service_duration_unit: record?.service_duration_unit || "hours",
+    sold_by_qty: record ? record.sold_by_qty !== false : true,
+    sold_by_amount: !!record?.sold_by_amount,
   }));
   const [units, setUnits] = useState([]);
   const [classHelp, setClassHelp] = useState(false);   // Item Class "?" popup
@@ -499,7 +501,13 @@ export function ProductForm({ record, opts: optsProp, accounts, defaultName = ""
           const name = def.create(f.description.trim());
           const parent = headerFor(def, chart);
           const code = nextCode(parent, chart, taken);
-          if (!parent || !code) throw new Error(`Couldn't find where to add "${name}" in the chart of accounts (no ${def.prefix}xxxx header).`);
+          if (!parent || !code) {
+            // no ${prefix}xxxx header in this client's chart: use an existing posting account of that group, else leave it blank (SAVE still works)
+            const posting = (accounts || []).filter((a) => String(a.account_code).startsWith(def.prefix) && a.root_name && String(a.root_name) !== "0");
+            const hit = posting.find((a) => def.head.test(a.account_name || "")) || posting[0];
+            accts[k] = hit ? String(hit.account_code) : "";
+            continue;
+          }
           const p = chart.find((a) => a.code === parent);
           const acc = {
             code, name, parent, description: null,
@@ -536,6 +544,8 @@ export function ProductForm({ record, opts: optsProp, accounts, defaultName = ""
       life_date: f.life_type === "date" ? f.life_date : null,
       life_value: f.life_type === "duration" ? Number(f.life_value) : null,
       life_unit: f.life_type === "duration" ? f.life_unit : null,
+      sold_by_qty: !!f.sold_by_qty || !f.sold_by_amount,
+      sold_by_amount: !!f.sold_by_amount,
       units: units.map((u) => ({
         id: u.id,
         unit_type_id: Number(u.unit_type_id),
@@ -674,6 +684,23 @@ export function ProductForm({ record, opts: optsProp, accounts, defaultName = ""
                       )}
                     </div>
                     {errors.life && <div className="field-error">{errors.life}</div>}
+                  </div>
+                  <div className="field">
+                    <span className="field-label">Sold by</span>
+                    {/* Quantity · Fixed amount (₱) · both – e.g. gas is bought by amount, not by liters */}
+                    <div className="pf-soldby" role="group" aria-label="Sold by">
+                      {[["sold_by_qty", "Quantity"], ["sold_by_amount", "Fixed amount (₱)"]].map(([k, label]) => {
+                        const on = !!f[k];
+                        const other = k === "sold_by_qty" ? "sold_by_amount" : "sold_by_qty";
+                        const toggle = () => { if (on && !f[other]) return; set(k, !on); };   // at least one stays checked
+                        return (
+                          <label key={k} className={`pf-soldby-opt${on ? " is-on" : ""}`}>
+                            <input type="checkbox" checked={on} onChange={toggle} />
+                            <span>{label}</span>
+                          </label>
+                        );
+                      })}
+                    </div>
                   </div>
                 </div>
               </div>

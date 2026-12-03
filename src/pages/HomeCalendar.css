@@ -1,0 +1,12 @@
+/* Home → BIR calendar: "Based on Compliance" chip (replaces the VAT / Corp switches when the client has Compliance) */
+.hd-comp {
+    margin-left: auto;
+    padding: 4px 10px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 700;
+    white-space: nowrap;
+    background: rgba(37, 99, 235, .1);
+    color: #1d4ed8;
+    cursor: default;
+}

@@ -8,6 +8,7 @@ import { fmtDate, money } from "../utils/format";
 import { calc as itsCalc, fromApi as itsFromApi } from "./bir/IncomeTaxSummary";
 import "./HomePayables.css";
 import "./HomeDetail.css";
+import "./HomeCalendar.css";
 
 /* =========================================================
    BIR filing calendar (Philippines) – the dates of the RETURN DEADLINE schedule, exactly as written
@@ -24,8 +25,12 @@ const lastDay = (y, m) => new Date(y, m + 1, 0).getDate();            // m = 0-b
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const at = (y, m, day) => new Date(y, m, Math.min(day, lastDay(y, m)));
 
-function birDeadlines(today, { vat, corp }, maxDays = 120) {
+// the client's Compliance (Classification & Compliance) → only those forms are on the calendar
+//   forms = Set of codes as ticked ("0619E", "1601C", "2550Q" …) · null = not known yet → VAT / Corp switches
+const code = (v) => String(v || "").toUpperCase().replace(/[^0-9A-Z]/g, "");
+function birDeadlines(today, { vat, corp }, maxDays = 120, forms = null) {
     const out = [];
+    const has = (c) => (forms ? forms.has(c) : null);
     const add = (form, title, due, period, tag) => out.push({ form, title, due, period, tag });
     const y0 = today.getFullYear();
 
@@ -36,30 +41,39 @@ function birDeadlines(today, { vat, corp }, maxDays = 120) {
             const nm = (m + 1) % 12;
             const quarterEnd = m % 3 === 2;
 
-            // monthly withholding – every 10th day after the end of each month
-            add("1601-C", "Withholding Tax on Compensation", at(ny, nm, 10), label, "Monthly");
-            add("0619-E", "Expanded Withholding Tax remittance", at(ny, nm, 10), label, "Monthly");
+            // 1601-C: 10th of the next month (December → January 15)
+            if (has("1601C") ?? true) add("1601-C", "Withholding Tax on Compensation", at(ny, nm, m === 11 ? 15 : 10), label, "Monthly");
+            // 0619-E: 10th of the next month – 1st and 2nd month of the quarter only (the 3rd month is in 1601-EQ)
+            if ((has("0619E") ?? true) && (forms ? !quarterEnd : true)) add("0619-E", "Expanded Withholding Tax remittance", at(ny, nm, 10), label, "Monthly");
+            // 2550M: 20th of the next month – 1st and 2nd month of the quarter
+            if (has("2550M") && !quarterEnd) add("2550M", "Monthly VAT Declaration", at(ny, nm, 20), label, "Monthly");
 
             if (quarterEnd) {
                 const q = Math.floor(m / 3) + 1;
                 const ql = `Q${q} ${y}`;
-                add("1601-EQ", "Quarterly Expanded Withholding Tax + QAP", at(ny, nm, 31), ql, "Quarterly");   // last day of the next month
-                if (vat) {
+                if (has("1601EQ") ?? true) add("1601-EQ", "Quarterly Expanded Withholding Tax + QAP", at(ny, nm, 31), ql, "Quarterly");   // last day of the next month
+                if (has("2550Q") ?? vat) {
                     add("2550Q", "Quarterly VAT Return + SAWT", at(ny, nm, 25), ql, "Quarterly");
                     add("SLSP", "Summary List of Sales & Purchases", at(ny, nm, 25), ql, "Quarterly");
-                } else {
-                    add("2551Q", "Quarterly Percentage Tax", at(ny, nm, 25), ql, "Quarterly");
                 }
+                if (has("2551Q") ?? !vat) add("2551Q", "Quarterly Percentage Tax", at(ny, nm, 25), ql, "Quarterly");
                 if (q <= 3) {
-                    if (corp) add("1702Q", "Quarterly Income Tax (Corporation)", at(y, [4, 7, 10][q - 1], 29), ql, "Quarterly");
-                    else add("1701Q", "Quarterly Income Tax (Individual)", at(y, [4, 7, 10][q - 1], 15), ql, "Quarterly");
+                    if (has("1702Q") ?? corp) add("1702Q", "Quarterly Income Tax (Corporation)", at(y, [4, 7, 10][q - 1], 29), ql, "Quarterly");
+                    if (has("1701Q") ?? !corp) add("1701Q", "Quarterly Income Tax (Individual)", at(y, [4, 7, 10][q - 1], 15), ql, "Quarterly");
                 }
             }
         }
         // annual
-        add("1604-C", "Annual Info Return – Compensation (Alphalist)", at(y, 0, 31), `CY ${y - 1}`, "Annual");
-        add("1604-E", "Annual Info Return – Expanded Withholding", at(y, 2, 1), `CY ${y - 1}`, "Annual");
-        add(corp ? "1702-RT" : "1701", corp ? "Annual Income Tax (Corporation)" : "Annual Income Tax (Individual)", at(y, 3, 15), `CY ${y - 1}`, "Annual");
+        if (has("0605")) add("0605", "Annual Registration Fee", at(y, 0, 31), `CY ${y}`, "Annual");
+        if (has("1604C") ?? true) add("1604-C", "Annual Info Return – Compensation (Alphalist)", at(y, 0, 31), `CY ${y - 1}`, "Annual");
+        if (has("1604E") ?? true) add("1604-E", "Annual Info Return – Expanded Withholding", at(y, 2, 1), `CY ${y - 1}`, "Annual");
+        if (forms) {
+            if (has("1701")) add("1701", "Annual Income Tax (Individual)", at(y, 3, 15), `CY ${y - 1}`, "Annual");
+            if (has("1702RT")) add("1702-RT", "Annual Income Tax (Corporation)", at(y, 3, 15), `CY ${y - 1}`, "Annual");
+            if (has("1702EX")) add("1702-EX", "Annual Income Tax (Exempt Corporation)", at(y, 3, 15), `CY ${y - 1}`, "Annual");
+        } else {
+            add(corp ? "1702-RT" : "1701", corp ? "Annual Income Tax (Corporation)" : "Annual Income Tax (Individual)", at(y, 3, 15), `CY ${y - 1}`, "Annual");
+        }
     }
 
     const t = new Date(today.getFullYear(), today.getMonth(), today.getDate());
@@ -270,6 +284,15 @@ export default function Home() {
     const [error, setError] = useState("");
     const [vat, setVat] = useState(() => readPref("home.vat", true));
     const [corp, setCorp] = useState(() => readPref("home.corp", true));
+    // Compliance of this client (Settings → Classification & Compliance) → the calendar shows only those forms
+    const [compliance, setCompliance] = useState(null);   // null = loading / not set · ["0619E", "1601C", …]
+    useEffect(() => {
+        let alive = true;
+        setCompliance(null);
+        apiFetch("/my-compliance").then((r) => alive && setCompliance((r?.forms || []).map(code).filter(Boolean))).catch(() => alive && setCompliance([]));
+        return () => { alive = false; };
+    }, [user?.id, user?.caid]);
+    const forms = useMemo(() => (compliance?.length ? new Set(compliance) : null), [compliance]);
     const [pay, setPay] = useState(null);            // /bir/payables
     const [incomeTax, setIncomeTax] = useState();    // undefined = loading · null = not available · number
     const fromMonth = from.slice(0, 7);
@@ -334,11 +357,11 @@ export default function Home() {
         return () => { alive = false; };
     }, [latest, user?.id, user?.caid]);
 
-    const deadlines = useMemo(() => birDeadlines(new Date(), { vat, corp }), [vat, corp]);
+    const deadlines = useMemo(() => birDeadlines(new Date(), { vat, corp }, 120, forms), [vat, corp, forms]);
     const upcoming = deadlines.filter((d) => d.days >= -5).slice(0, 6);
     // "All deadlines" popup: the next 12 months
     const [allOpen, setAllOpen] = useState(false);
-    const allDeadlines = useMemo(() => (allOpen ? birDeadlines(new Date(), { vat, corp }, 366) : []), [allOpen, vat, corp]);
+    const allDeadlines = useMemo(() => (allOpen ? birDeadlines(new Date(), { vat, corp }, 366, forms) : []), [allOpen, vat, corp, forms]);
     const allByMonth = useMemo(() => {
         const m = [];
         for (const d of allDeadlines) {
@@ -556,15 +579,23 @@ export default function Home() {
                 <div className="hd-card">
                     <header className="hd-card-head">
                         <h3>BIR calendar</h3>
-                        <div className="hd-seg">
-                            <button className={vat ? "on" : ""} onClick={() => { setVat(true); writePref("home.vat", true); }}>VAT</button>
-                            <button className={!vat ? "on" : ""} onClick={() => { setVat(false); writePref("home.vat", false); }}>Non-VAT</button>
-                        </div>
-                        <div className="hd-seg">
-                            <button className={corp ? "on" : ""} onClick={() => { setCorp(true); writePref("home.corp", true); }}>Corp</button>
-                            <button className={!corp ? "on" : ""} onClick={() => { setCorp(false); writePref("home.corp", false); }}>Indiv</button>
-                        </div>
+                        {forms ? (
+                            /* from Settings → Classification & Compliance */
+                            <span className="hd-comp" title={`Compliance: ${[...forms].join(", ")}`}>Based on Compliance · {forms.size} form{forms.size === 1 ? "" : "s"}</span>
+                        ) : (
+                            <>
+                                <div className="hd-seg">
+                                    <button className={vat ? "on" : ""} onClick={() => { setVat(true); writePref("home.vat", true); }}>VAT</button>
+                                    <button className={!vat ? "on" : ""} onClick={() => { setVat(false); writePref("home.vat", false); }}>Non-VAT</button>
+                                </div>
+                                <div className="hd-seg">
+                                    <button className={corp ? "on" : ""} onClick={() => { setCorp(true); writePref("home.corp", true); }}>Corp</button>
+                                    <button className={!corp ? "on" : ""} onClick={() => { setCorp(false); writePref("home.corp", false); }}>Indiv</button>
+                                </div>
+                            </>
+                        )}
                     </header>
+                    {forms && !upcoming.length && <p className="hd-empty">No BIR deadline in the next 120 days for this client's Compliance.</p>}
                     <ol className="hd-timeline">
                         {upcoming.map((d, i) => (
                             <li key={i} className={`hd-${urgency(d.days)}`}>
