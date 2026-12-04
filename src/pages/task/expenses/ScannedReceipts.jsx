@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import SearchCard from "../../../components/SearchCard";
-import DataTable from "../../../components/DataTable";
+import ServerDataTable from "../../../components/ServerDataTable";   // paging / search / sort on the backend
+import useServerTable from "../../../components/useServerTable";
 import Badge from "../../../components/Badge";
 import Modal from "../../../components/Modal";
 import Icon from "../../../components/Icons";
@@ -18,8 +19,6 @@ const KEY = "expenses-scanned";
 const readKept = (k) => { try { return sessionStorage.getItem(`${KEY}.${k}`) || ""; } catch { return ""; } };
 const keep = (k, v) => { try { v ? sessionStorage.setItem(`${KEY}.${k}`, v) : sessionStorage.removeItem(`${KEY}.${k}`); } catch { /* ignore */ } };
 
-// last loaded rows per account, kept while the app is open → coming back shows the table at once
-const rowsCache = new Map();
 
 // receipts read ahead in the background (id → request), so Scan opens the invoice at once
 const preRead = new Map();
@@ -54,12 +53,6 @@ export default function ScannedReceipts() {
     const location = useLocation();
     const notify = useToast();
 
-    const cacheKey = `${user?.id}:${user?.caid}`;
-    const [rows, setRows] = useState(() => rowsCache.get(cacheKey) || []);
-    const [loading, setLoading] = useState(true);
-    // "Loading…" only until the first data has been shown
-    const [loadedOnce, setLoadedOnce] = useState(() => rowsCache.has(cacheKey));
-    const [error, setError] = useState("");
     const [query, setQueryState] = useState(() => readKept("search"));
     const [status, setStatusState] = useState(() => readKept("status"));
     const setQuery = useCallback((v) => setQueryState((cur) => {
@@ -71,30 +64,16 @@ export default function ScannedReceipts() {
     const [preview, setPreview] = useState(null);
     const [scanningId, setScanningId] = useState(null);
 
-    const reqId = useRef(0);
-    const load = useCallback(async () => {
-        const id = ++reqId.current;
-        if (rowsCache.has(cacheKey)) setRows(rowsCache.get(cacheKey));
-        setLoading(true);
-        setError("");
-        try {
-            const data = await apiFetch("/expenses/scanned");
-            if (id !== reqId.current) return;
-            rowsCache.set(cacheKey, data);
-            setRows(data);
-        } catch (e) {
-            if (id !== reqId.current) return;
-            setError(e.message || "Couldn't load scanned receipts.");
-            if (!rowsCache.has(cacheKey)) setRows([]);   // keep what's on screen if we had it
-        } finally {
-            if (id === reqId.current) {
-                setLoading(false);
-                setLoadedOnce(true);
-            }
-        }
-    }, [cacheKey]);
-
-    useEffect(() => { load(); }, [load, user?.id, user?.caid]);
+    // backend paging (search + status filter there too); every page loaded is cached → Refresh clears it
+    const list = useServerTable({
+        path: "/expenses/scanned",
+        params: { status },
+        query,
+        stateKey: KEY,
+        scope: `${user?.id}:${user?.caid}`,
+        match: (r, t) => (status === "" || String(r.trans_status) === status) && [r.filename, r.reference_no, STATUS[r.trans_status]?.label].join(" ").toLowerCase().includes(t),
+    });
+    const { rows, loading, loadedOnce, error, refresh } = list;
 
     // read the newest pending receipts ahead (one at a time, max 5); the server keeps the result
     useEffect(() => {
@@ -109,14 +88,6 @@ export default function ScannedReceipts() {
         return () => { stop = true; };
     }, [rows]);
 
-    const filtered = useMemo(() => {
-        const q = query.trim().toLowerCase();
-        return rows.filter(
-            (r) =>
-                (status === "" || String(r.trans_status) === status) &&
-                (!q || [r.filename, r.reference_no, STATUS[r.trans_status]?.label].join(" ").toLowerCase().includes(q))
-        );
-    }, [rows, query, status]);
 
     const openInvoice = (invoiceNo) =>
         navigate(`/task/expenses/${encodeURIComponent(invoiceNo)}`, { state: { from: location.pathname, fromScan: true } });
@@ -140,6 +111,8 @@ export default function ScannedReceipts() {
         {
             key: "scan",
             label: "",
+            sortable: false,
+            csv: false,
             render: (r) =>
                 r.reference_no ? (
                     <button
@@ -202,7 +175,7 @@ export default function ScannedReceipts() {
     ];
 
     const actions = [
-        { label: loading ? "Loading…" : "Refresh", icon: "refresh", onClick: load, disabled: loading },
+        { label: loading ? "Loading…" : "Refresh", icon: "refresh", onClick: refresh, disabled: loading },
     ];
 
     return (
@@ -224,20 +197,26 @@ export default function ScannedReceipts() {
 
             {error && (
                 <div className="alert-error" role="alert">
-                    {error} <button className="btn btn-sm" onClick={load}>Try again</button>
+                    {error} <button className="btn btn-sm" onClick={refresh}>Try again</button>
                 </div>
             )}
             <div className="scanned-table">
-                <DataTable
+                <ServerDataTable
                     bodyHeight={TABLE_HEIGHT}
                     columns={columns}
-                    rows={loading && !loadedOnce ? [] : filtered}
+                    rows={loading && !loadedOnce ? [] : rows}
                     rowKey="id"
-                    exportName="expenses-scanned-receipts"
-                    showToolbar={false}
-                    emptyText={loading && !loadedOnce ? "Loading…" : "No scanned receipts."}
-                    stateKey={KEY}
-                    resetKey={`${query}|${status}`}
+                    total={list.total}
+                    page={list.page}
+                    pageSize={list.pageSize}
+                    onPage={list.setPage}
+                    onPageSize={list.setPageSize}
+                    sort={list.sort}
+                    onSort={list.onSort}
+                    onExport={() => list.exportAll(columns, "expenses-scanned-receipts")}
+                    exporting={list.exporting}
+                    loading={loading}
+                    emptyText={loading && !loadedOnce ? "Loading…" : list.q || status ? "Nothing matches." : "No scanned receipts."}
                     onRowClick={(r) => (r.reference_no ? openInvoice(r.reference_no) : setPreview(r))}
                     rowActions={rowActions}
                 />

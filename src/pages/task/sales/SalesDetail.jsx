@@ -9,7 +9,8 @@ import "./SalesDetail.css";
 import Modal, { Field } from "../../../components/Modal";
 import Badge from "../../../components/Badge";
 import SearchSelect from "../../../components/SearchSelect";
-import { apiFetch, apiBlob, apiForm, apiUpload, useAuth } from "../../../context/AuthContext";
+import { apiFetch as rawFetch, apiBlob, apiForm as rawForm, apiUpload as rawUpload, useAuth } from "../../../context/AuthContext";
+import { clearTableCache } from "../../../components/useServerTable";
 import { usePeriod } from "../../../context/PeriodContext";
 import { useLookups } from "../../../context/LookupsContext";
 import { auditTone } from "../Sales";
@@ -22,6 +23,17 @@ import DuplicateDocModal from "../../../components/invoice/DuplicateDocModal";
 /* =========================================================
    Helpers
    ========================================================= */
+
+// any save / insert / update / void / audit / ticket / payment here → the Sales lists' cache is cleared,
+// so Sales · Sales Order · For Collection · Invalid · Scanned Receipts load fresh when you close this page
+const clearSalesLists = () => clearTableCache("/sales");   // "/sales", "/sales/scanned", "/sales-orders"
+const changed = (p) => p.then((r) => { clearSalesLists(); return r; });
+const apiFetch = (url, opts) => {
+    const method = String(opts?.method || "GET").toUpperCase();
+    return method === "GET" ? rawFetch(url, opts) : changed(rawFetch(url, opts));
+};
+const apiForm = (...a) => changed(rawForm(...a));
+const apiUpload = (...a) => changed(rawUpload(...a));
 
 const CURRENCY_OPTS = ["PHP", "USD", "EUR", "JPY"].map((c) => ({ value: c, label: c }));
 const AUDITOR_DESIGNATIONS = [5, 10];
@@ -1379,7 +1391,7 @@ function InvoiceForm({ lookups, setLookups, data, onReload, isOrder = false }) {
                     atc={lookups.atc || []}
                     declaredMonth={f.declaredMonth}
                     onClose={() => setPayOpen(false)}
-                    onDone={onReload}
+                    onDone={(...a) => { clearSalesLists(); return onReload(...a); }}
                 />
             )}
             {ticket && <TicketModal action={ticket.action} onClose={() => setTicket(null)} onSubmit={submitTicket} />}

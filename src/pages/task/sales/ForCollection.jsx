@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import SearchCard from "../../../components/SearchCard";
-import DataTable from "../../../components/DataTable";
+import ServerDataTable from "../../../components/ServerDataTable";   // paging / search / sort on the backend
+import useServerTable from "../../../components/useServerTable";
 import Badge from "../../../components/Badge";
 import Modal, { Field } from "../../../components/Modal";
 import Icon from "../../../components/Icons";
@@ -36,9 +37,6 @@ export default function ForCollection() {
     const navigate = useNavigate();
     const notify = useToast();
 
-    const [rows, setRows] = useState([]);
-    const [loading, setLoading] = useState(true);
-    const [error, setError] = useState("");
     const [query, setQuery] = useState("");
     const [selected, setSelected] = useState([]);
     const [clearTicks, setClearTicks] = useState(0);
@@ -47,29 +45,16 @@ export default function ForCollection() {
     const fromMonth = from.slice(0, 7);
     const toMonth = to.slice(0, 7);
 
-    const load = useCallback(async () => {
-        setLoading(true);
-        setError("");
-        try {
-            setRows(await apiFetch(`/sales?from=${fromMonth}&to=${toMonth}&trans_type=billing`));
-        } catch (e) {
-            setError(e.message || "Couldn't load sales.");
-            setRows([]);
-        } finally {
-            setLoading(false);
-        }
-    }, [fromMonth, toMonth]);
-
-    // reload when the period or the account (branch switch) changes
-    useEffect(() => { load(); }, [load, user?.id, user?.caid]);
-
-    const filtered = useMemo(() => {
-        const q = query.trim().toLowerCase();
-        if (!q) return rows;
-        return rows.filter((r) =>
-            [r.customer_name, r.invoice_no, r.document_no, r.status, r.audit_status].join(" ").toLowerCase().includes(q)
-        );
-    }, [rows, query]);
+    // backend paging: only this page's rows come from the server (search + sort there too)
+    const list = useServerTable({
+        path: "/sales",
+        params: { from: fromMonth, to: toMonth, trans_type: "billing" },
+        query,
+        stateKey: "sales-for-collection",
+        scope: `${user?.id}:${user?.caid}`,
+        match: (r, t) => [r.customer_name, r.invoice_no, r.document_no, r.status, r.audit_status].join(" ").toLowerCase().includes(t),
+    });
+    const { rows, loading, loadedOnce, error, refresh } = list;   // Refresh = clear the cache + load again
 
     const columns = [
         { key: "customer_name", label: "Customer Name", render: (r) => <Copyable text={r.customer_name}><Trunc text={r.customer_name} className="strong" max={240} /></Copyable> },
@@ -114,7 +99,7 @@ export default function ForCollection() {
 
     // "Update Declared Month" only when something is ticked (no Add Sale here)
     const actions = [
-        { label: loading ? "Loading…" : "Refresh", icon: "refresh", onClick: load, disabled: loading },
+        { label: loading ? "Loading…" : "Refresh", icon: "refresh", onClick: refresh, disabled: loading },
     ];
 
     return (
@@ -140,22 +125,30 @@ export default function ForCollection() {
 
             {error && (
                 <div className="alert-error" role="alert">
-                    {error} <button className="btn btn-sm" onClick={load}>Try again</button>
+                    {error} <button className="btn btn-sm" onClick={refresh}>Try again</button>
                 </div>
             )}
 
-            {loading ? (
+            {loading && !loadedOnce ? (
                 <TableSkeleton columns={columns} bodyHeight={TABLE_HEIGHT} />
             ) : (
                 <div className="sales-table">
-                    <DataTable
+                    <ServerDataTable
                         bodyHeight={TABLE_HEIGHT}
                         columns={columns}
-                        rows={filtered}
+                        rows={rows}
                         rowKey="id"
-                        exportName={`for-collection-${fromMonth}-to-${toMonth}`}
-                        showToolbar={false}
-                        emptyText="No records for this period."
+                        total={list.total}
+                        page={list.page}
+                        pageSize={list.pageSize}
+                        onPage={list.setPage}
+                        onPageSize={list.setPageSize}
+                        sort={list.sort}
+                        onSort={list.onSort}
+                        onExport={() => list.exportAll(columns, `for-collection-${fromMonth}-to-${toMonth}`)}
+                        exporting={list.exporting}
+                        loading={loading}
+                        emptyText={list.q ? `Nothing matches “${list.q}”.` : "No records for this period."}
                         selectable
                         onSelectionChange={setSelected}
                         resetSelection={clearTicks}

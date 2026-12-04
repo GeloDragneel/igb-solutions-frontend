@@ -12,7 +12,8 @@ import TransImages, { commitTransFiles } from "../../../components/TransImages";
 import Modal, { Field } from "../../../components/Modal";
 import Badge from "../../../components/Badge";
 import SearchSelect from "../../../components/SearchSelect";
-import { apiFetch, apiBlob, apiForm, apiUpload, useAuth } from "../../../context/AuthContext";
+import { apiFetch as rawFetch, apiBlob, apiForm as rawForm, apiUpload as rawUpload, useAuth } from "../../../context/AuthContext";
+import { clearTableCache } from "../../../components/useServerTable";
 import { usePeriod } from "../../../context/PeriodContext";
 import { auditTone } from "../Purchases";
 import { ProductForm } from "../../setup/Product";
@@ -65,6 +66,17 @@ function useLookups() {
 /* =========================================================
    Helpers
 ========================================================= */
+
+// any save / insert / update / void / audit / ticket / payment here → the Purchase lists' cache is cleared,
+// so Purchases · Purchase Orders · For Payment · Invalid · Scanned Receipts load fresh when you close this page
+const clearPurchaseLists = () => clearTableCache("/purchase");   // "/purchases", "/purchases/scanned", "/purchase-orders"
+const changed = (p) => p.then((r) => { clearPurchaseLists(); return r; });
+const apiFetch = (url, opts) => {
+    const method = String(opts?.method || "GET").toUpperCase();
+    return method === "GET" ? rawFetch(url, opts) : changed(rawFetch(url, opts));
+};
+const apiForm = (...a) => changed(rawForm(...a));
+const apiUpload = (...a) => changed(rawUpload(...a));
 
 const CURRENCY_OPTS = ["PHP", "USD", "EUR", "JPY"].map((c) => ({ value: c, label: c }));
 const AUDITOR_DESIGNATIONS = [5, 10];

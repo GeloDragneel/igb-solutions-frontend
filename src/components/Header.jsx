@@ -108,23 +108,42 @@ export default function Header({ onMenu }) {
     try { return JSON.parse(localStorage.getItem(k) || "[]") || []; } catch { return []; }
   };
   const [branches, setBranches] = useState(() => readBranches(branchKey));
+  const [loadingBranches, setLoadingBranches] = useState(false);
 
+  // from the server → saved in this browser (the cache)
+  const fetchBranches = async (k) => {
+    setLoadingBranches(true);
+    try {
+      const list = await apiFetch("/branches");
+      const rows = Array.isArray(list) ? list : [];
+      if (k === branchKeyRef.current) setBranches(rows);
+      try { localStorage.setItem(k, JSON.stringify(rows)); } catch { /* full / private window */ }
+      return true;
+    } catch (e) {
+      notify(e.message || "Couldn't load the branches.", "error");   // keep the cached list on screen
+      return false;
+    } finally {
+      setLoadingBranches(false);
+    }
+  };
+  const branchKeyRef = useRef(branchKey);
+  branchKeyRef.current = branchKey;
+
+  // cached list only – the server is asked only when there's no cache yet
   useEffect(() => {
     if (!user || !branchKey) return;
-    let alive = true;
     const cached = readBranches(branchKey);
-    if (cached.length) setBranches(cached);                       // instant
-    apiFetch("/branches")
-      .then((list) => {
-        if (!alive) return;
-        const rows = Array.isArray(list) ? list : [];
-        setBranches(rows);
-        try { localStorage.setItem(branchKey, JSON.stringify(rows)); } catch { /* full / private window */ }
-      })
-      .catch(() => { if (alive && !cached.length) setBranches([]); });   // offline → keep the cached list
-    return () => { alive = false; };
+    setBranches(cached);
+    if (!cached.length) fetchBranches(branchKey);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [branchKey]);
+
+  // ⟳ in the branch dropdown: clear the cache, load again, save the new cache
+  const refreshBranches = async () => {
+    if (!branchKey) return;
+    try { localStorage.removeItem(branchKey); } catch { /* ignore */ }
+    if (await fetchBranches(branchKey)) notify("Branch list refreshed.");
+  };
 
   // The account you're logged in to right now
   const currentCaid = user?.caid ?? null;
@@ -193,6 +212,8 @@ export default function Header({ onMenu }) {
         rememberKey={`hd-branch-search:${user?.login_id ?? user?.id ?? ""}`}
         placeholder={user?.type === "Staff" ? "NO CLIENT SELECTED" : user?.business_name || "Select branch"}
         searchPlaceholder="Search branch..."
+        onRefresh={refreshBranches}
+        refreshing={loadingBranches}
         aria-label="Select client account"
       />
     );

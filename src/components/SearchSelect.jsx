@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import Icon from "./Icons";
+import "./SearchSelectRefresh.css";
 
 /*
   Searchable dropdown, like Select2.
@@ -17,6 +18,7 @@ import Icon from "./Icons";
     // options may carry group: "Data Analyst" → a heading over each group (sort the options by group first)
     multiple                       // optional: value is an array, a click ticks/unticks (popup stays open);
                                    //           an option with value "" means "All" and clears the list
+    onRefresh={() => ...}          // optional: ⟳ button beside the search (reload the list) · refreshing = spinning
   />
 
   Any extra props (aria-label, data-*, onKeyDown...) go on the trigger button.
@@ -35,6 +37,8 @@ export default function SearchSelect({
     addNewLabel = "Add new",
     rememberKey,
     multiple = false,
+    onRefresh,
+    refreshing = false,
     ...rest
 }) {
     const [open, setOpen] = useState(false);
@@ -268,6 +272,19 @@ export default function SearchSelect({
                                 aria-activedescendant={filtered[active] ? `${listId}-${active}` : undefined}
                                 aria-label="Search options"
                             />
+                            {onRefresh && (
+                                <button
+                                    type="button"
+                                    className={`ss-refresh ${refreshing ? "is-busy" : ""}`}
+                                    onMouseDown={(e) => e.preventDefault()}   // keep focus in the search box
+                                    onClick={() => !refreshing && onRefresh()}
+                                    disabled={refreshing}
+                                    title={refreshing ? "Refreshing…" : "Refresh list"}
+                                    aria-label="Refresh list"
+                                >
+                                    <Icon name="refresh" size={15} />
+                                </button>
+                            )}
                         </div>
                         <ul className="ss-list" role="listbox" aria-multiselectable={multiple || undefined} id={listId} ref={list} style={{ flex: "1 1 auto", minHeight: 0 }}>
                             {filtered.length === 0 && <li className="ss-empty">No results for “{query}”</li>}

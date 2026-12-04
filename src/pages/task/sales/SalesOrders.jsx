@@ -3,7 +3,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import SearchCard from "../../components/SearchCard";
-import DataTable from "../../components/DataTable";
+import ServerDataTable from "../../components/ServerDataTable";   // paging / search / sort on the backend
+import useServerTable, { clearTableCache } from "../../components/useServerTable";
 import Badge from "../../components/Badge";
 import ConfirmDialog from "../../components/ConfirmDialog";
 import { useToast } from "../../components/Toast";
@@ -15,7 +16,6 @@ import { ORDER_PATH } from "./sales/SalesDetail";
 const SEARCH_KEY = "sales-orders.search";
 const readSearch = () => { try { return sessionStorage.getItem(SEARCH_KEY) || ""; } catch { return ""; } };
 const saveSearch = (v) => { try { v ? sessionStorage.setItem(SEARCH_KEY, v) : sessionStorage.removeItem(SEARCH_KEY); } catch { /* ignore */ } };
-const rowsCache = new Map();
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const TABLE_HEIGHT = "calc(100vh - 375px)";
@@ -36,12 +36,6 @@ export default function SalesOrders() {
 
     const fromMonth = from.slice(0, 7);
     const toMonth = to.slice(0, 7);
-    const cacheKey = `${user?.id}:${user?.caid}:${fromMonth}:${toMonth}`;
-
-    const [rows, setRows] = useState(() => rowsCache.get(cacheKey) || []);
-    const [loading, setLoading] = useState(true);
-    const [loadedOnce, setLoadedOnce] = useState(() => rowsCache.has(cacheKey));
-    const [error, setError] = useState("");
     const [query, setQueryState] = useState(readSearch);
     const setQuery = useCallback((v) => {
         setQueryState((cur) => {
@@ -52,34 +46,16 @@ export default function SalesOrders() {
     }, []);
     const [invoiceFor, setInvoiceFor] = useState(null);   // row → Create Invoice confirm
     const [busy, setBusy] = useState(false);
-    const reqId = useRef(0);
-
-    const load = useCallback(async () => {
-        const id = ++reqId.current;
-        if (rowsCache.has(cacheKey)) setRows(rowsCache.get(cacheKey));
-        setLoading(true);
-        setError("");
-        try {
-            const data = await apiFetch(`/sales-orders?from=${fromMonth}&to=${toMonth}`);
-            if (id !== reqId.current) return;
-            rowsCache.set(cacheKey, data);
-            setRows(data);
-        } catch (e) {
-            if (id !== reqId.current) return;
-            setError(e.message || "Couldn't load the sales orders.");
-            if (!rowsCache.has(cacheKey)) setRows([]);
-        } finally {
-            if (id === reqId.current) { setLoading(false); setLoadedOnce(true); }
-        }
-    }, [fromMonth, toMonth, cacheKey]);
-
-    useEffect(() => { load(); }, [load, user?.id, user?.caid]);
-
-    const filtered = useMemo(() => {
-        const q = query.trim().toLowerCase();
-        if (!q) return rows;
-        return rows.filter((r) => [r.customer_name, r.so_number, r.invoice_no, r.document_no, r.status, r.account].join(" ").toLowerCase().includes(q));
-    }, [rows, query]);
+    // backend paging; every page loaded is cached → Refresh clears the cache and loads again
+    const list = useServerTable({
+        path: "/sales-orders",
+        params: { from: fromMonth, to: toMonth },
+        query,
+        stateKey: "sales-orders",
+        scope: `${user?.id}:${user?.caid}`,
+        match: (r, t) => [r.customer_name, r.so_number, r.invoice_no, r.document_no, r.status, r.account].join(" ").toLowerCase().includes(t),
+    });
+    const { rows, loading, loadedOnce, error, refresh } = list;
 
     const openOrder = (r) => navigate(`${ORDER_PATH}/${encodeURIComponent(r.so_number)}`, { state: { from: location.pathname } });
     const openInvoice = (no) => navigate(`/task/sales/${encodeURIComponent(no)}`, { state: { from: location.pathname } });
@@ -88,6 +64,7 @@ export default function SalesOrders() {
         setBusy(true);
         try {
             const r = await apiFetch(`/sales-orders/${invoiceFor.id}/create-invoice`, { method: "POST" });
+            clearTableCache("/sales");   // the order is INVOICED + a new invoice → lists load fresh
             notify(r.message);
             setInvoiceFor(null);
             openInvoice(r.invoice_no);
@@ -124,7 +101,7 @@ export default function SalesOrders() {
     ];
 
     const actions = [
-        { label: loading ? "Loading…" : "Refresh", icon: "refresh", onClick: load, disabled: loading },
+        { label: loading ? "Loading…" : "Refresh", icon: "refresh", onClick: refresh, disabled: loading },
         { label: "Add Sales Order", icon: "plus", variant: "primary", onClick: () => navigate(`${ORDER_PATH}/new`, { state: { from: location.pathname } }) },
     ];
 
@@ -132,19 +109,25 @@ export default function SalesOrders() {
         <>
             <SearchCard query={query} setQuery={setQuery} placeholder="Search customer, SO no, invoice or document no..." navTabs={SALES_TABS} actions={actions} sticky />
 
-            {error && <div className="alert-error" role="alert">{error} <button className="btn btn-sm" onClick={load}>Try again</button></div>}
+            {error && <div className="alert-error" role="alert">{error} <button className="btn btn-sm" onClick={refresh}>Try again</button></div>}
 
             <div className="sales-table">
-                <DataTable
+                <ServerDataTable
                     bodyHeight={TABLE_HEIGHT}
                     columns={columns}
-                    rows={loading && !loadedOnce ? [] : filtered}
+                    rows={loading && !loadedOnce ? [] : rows}
                     rowKey="id"
-                    exportName={`sales-orders-${fromMonth}-to-${toMonth}`}
-                    showToolbar={false}
-                    stateKey="sales-orders"
-                    resetKey={query}
-                    emptyText={loading && !loadedOnce ? "Loading…" : "No sales orders for this period."}
+                    total={list.total}
+                    page={list.page}
+                    pageSize={list.pageSize}
+                    onPage={list.setPage}
+                    onPageSize={list.setPageSize}
+                    sort={list.sort}
+                    onSort={list.onSort}
+                    onExport={() => list.exportAll(columns, `sales-orders-${fromMonth}-to-${toMonth}`)}
+                    exporting={list.exporting}
+                    loading={loading}
+                    emptyText={loading && !loadedOnce ? "Loading…" : list.q ? `Nothing matches “${list.q}”.` : "No sales orders for this period."}
                     onRowClick={openOrder}
                     rowActions={rowActions}
                 />

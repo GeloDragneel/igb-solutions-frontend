@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import SearchCard from "../../components/SearchCard";
-import DataTable from "../../components/DataTable";
+import ServerDataTable from "../../components/ServerDataTable";   // paging / search / sort on the backend
+import useServerTable from "../../components/useServerTable";
 import Badge from "../../components/Badge";
 import Modal from "../../components/Modal";
 import { EXPENSE_TABS } from "../../components/routesMeta";
@@ -17,9 +18,6 @@ const SEARCH_KEY = "expenses.search";
 const readSearch = () => { try { return sessionStorage.getItem(SEARCH_KEY) || ""; } catch { return ""; } };
 const saveSearch = (v) => { try { v ? sessionStorage.setItem(SEARCH_KEY, v) : sessionStorage.removeItem(SEARCH_KEY); } catch { /* ignore */ } };
 
-// last loaded rows per account + period, kept while the app is open,
-// so coming back to the list shows the table right away (no skeleton) and refreshes quietly
-const rowsCache = new Map();
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const TABLE_HEIGHT = "calc(100vh - 375px)";
@@ -63,13 +61,6 @@ export default function Expenses() {
 
   const fromMonth = from.slice(0, 7);
   const toMonth = to.slice(0, 7);
-  const cacheKey = `${user?.id}:${user?.caid}:${fromMonth}:${toMonth}`;
-
-  const [rows, setRows] = useState(() => rowsCache.get(cacheKey) || []);
-  const [loading, setLoading] = useState(true);
-  // skeleton only until the first data has been shown
-  const [loadedOnce, setLoadedOnce] = useState(() => rowsCache.has(cacheKey));
-  const [error, setError] = useState("");
   const [query, setQueryState] = useState(readSearch);
   const setQuery = useCallback((v) => {
     setQueryState((cur) => {
@@ -82,40 +73,16 @@ export default function Expenses() {
   const [ticketFor, setTicketFor] = useState(null);
   const [form2307For, setForm2307For] = useState(null);
   const [logsFor, setLogsFor] = useState(null);
-  const reqId = useRef(0);
-  const load = useCallback(async () => {
-    const id = ++reqId.current;
-    // another period / account already seen → show it straight away while it refreshes
-    if (rowsCache.has(cacheKey)) setRows(rowsCache.get(cacheKey));
-    setLoading(true);
-    setError("");
-    try {
-      const data = await apiFetch(`/expenses?from=${fromMonth}&to=${toMonth}&trans_type=posted`);
-      if (id !== reqId.current) return;           // an older request finished late
-      rowsCache.set(cacheKey, data);
-      setRows(data);
-    } catch (e) {
-      if (id !== reqId.current) return;
-      setError(e.message || "Couldn't load expenses.");
-      if (!rowsCache.has(cacheKey)) setRows([]);  // keep what's on screen if we had it
-    } finally {
-      if (id === reqId.current) {
-        setLoading(false);
-        setLoadedOnce(true);
-      }
-    }
-  }, [fromMonth, toMonth, cacheKey]);
-
-  // reload when the period or the account (branch switch) changes
-  useEffect(() => { load(); }, [load, user?.id, user?.caid]);
-
-  const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    if (!q) return rows;
-    return rows.filter((r) =>
-      [r.customer_name, r.invoice_no, r.document_no, r.status, r.account].join(" ").toLowerCase().includes(q)
-    );
-  }, [rows, query]);
+  // backend paging; every page loaded is cached → Refresh clears the cache and loads again
+  const list = useServerTable({
+    path: "/expenses",
+    params: { from: fromMonth, to: toMonth, trans_type: "posted" },
+    query,
+    stateKey: "expenses",
+    scope: `${user?.id}:${user?.caid}`,
+    match: (r, t) => [r.customer_name, r.invoice_no, r.document_no, r.status, r.account].join(" ").toLowerCase().includes(t),
+  });
+  const { rows, loading, loadedOnce, error, refresh } = list;
 
   const columns = [
     { key: "customer_name", label: "Vendor Name", render: (r) => <Copyable text={r.customer_name}><Trunc text={r.customer_name} className="strong" max={240} /></Copyable> },
@@ -146,10 +113,10 @@ export default function Expenses() {
     { key: "status", label: "Status", render: (r) => (r.status ? <Badge tone={statusTone(r.status)}>{r.status}</Badge> : "—") },
   ];
 
-  // the < > buttons in the details follow this list (what the search shows, same order)
+  // the < > buttons in the details follow this page (same order)
   const openInvoice = (r) =>
     navigate(`/task/expenses/${encodeURIComponent(r.invoice_no)}`, {
-      state: { from: location.pathname, list: filtered.map((x) => x.invoice_no) },
+      state: { from: location.pathname, list: rows.map((x) => x.invoice_no) },
     });
 
   // ⋮ menu for each row
@@ -162,7 +129,7 @@ export default function Expenses() {
   ];
 
   const actions = [
-    { label: loading ? "Loading…" : "Refresh", icon: "refresh", onClick: load, disabled: loading },
+    { label: loading ? "Loading…" : "Refresh", icon: "refresh", onClick: refresh, disabled: loading },
     { label: "Add Expense", icon: "plus", variant: "primary", onClick: () => navigate("/task/expenses/new", { state: { from: location.pathname } }) },
   ];
 
@@ -179,7 +146,7 @@ export default function Expenses() {
 
       {error && (
         <div className="alert-error" role="alert">
-          {error} <button className="btn btn-sm" onClick={load}>Try again</button>
+          {error} <button className="btn btn-sm" onClick={refresh}>Try again</button>
         </div>
       )}
 
@@ -187,16 +154,22 @@ export default function Expenses() {
         <SalesTableSkeleton columns={columns} bodyHeight={TABLE_HEIGHT} />
       ) : (
         <div className="sales-table">
-          <DataTable
+          <ServerDataTable
             bodyHeight={TABLE_HEIGHT}
             columns={columns}
-            rows={filtered}
+            rows={rows}
             rowKey="id"
-            exportName={`expenses-${fromMonth}-to-${toMonth}`}
-            showToolbar={false}
-            stateKey="expenses"
-            resetKey={query}
-            emptyText="No expenses for this period."
+            total={list.total}
+            page={list.page}
+            pageSize={list.pageSize}
+            onPage={list.setPage}
+            onPageSize={list.setPageSize}
+            sort={list.sort}
+            onSort={list.onSort}
+            onExport={() => list.exportAll(columns, `expenses-${fromMonth}-to-${toMonth}`)}
+            exporting={list.exporting}
+            loading={loading}
+            emptyText={list.q ? `Nothing matches “${list.q}”.` : "No expenses for this period."}
             onRowClick={openInvoice}
             rowActions={rowActions}
           />
