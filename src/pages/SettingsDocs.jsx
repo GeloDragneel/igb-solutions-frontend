@@ -14,7 +14,7 @@ export const DOC_LABEL = {
     sec: "SEC Certificate of Incorporation",
     cda: "CDA Certificate of Registration",
     bir_2303: "BIR Certificate of Registration (Form 2303)",
-    wh_notice: "Withholding agent notice / publication",
+    wh_notice: "Proof as TWA/TAMP",
     denr: "DENR permit",
     boc: "Bureau of Customs",
     boi: "Board of Investments",

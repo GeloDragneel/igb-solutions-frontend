@@ -371,6 +371,8 @@ function InvoiceForm({ lookups, setLookups, data, onReload }) {
     const [pendingFile, setPendingFile] = useState(null);
     const [review, setReview] = useState(null);
     const [ticket, setTicket] = useState(null);
+    const [confirmVoid, setConfirmVoid] = useState(false);
+    const [voiding, setVoiding] = useState(false);
     const [reasonFor, setReasonFor] = useState(null);
     const [confirmPost, setConfirmPost] = useState(false);
     const [atcVTOpen, setAtcVTOpen] = useState(() => !!f.atcVtId);
@@ -691,6 +693,22 @@ function InvoiceForm({ lookups, setLookups, data, onReload }) {
         setTicket(null);
         setPendingFile(null);
         onReload();
+    };
+
+    // VOID a saved PO directly (POST /purchase-orders/{id}/void) – no ticket / admin approval
+    const voidPo = async () => {
+        setVoiding(true);
+        try {
+            const r = await apiFetch(`/purchase-orders/${f.id}/void`, { method: "POST" });
+            notify(r?.message || `${f.invoiceNo} voided`);
+            setConfirmVoid(false);
+            onReload();
+        } catch (e) {
+            notify(e.message || "Couldn't void the purchase order.", "error");
+            setConfirmVoid(false);
+        } finally {
+            setVoiding(false);
+        }
     };
 
     // FOR PAYMENT (scan): same review + save, but listed under For Payment
@@ -1035,7 +1053,7 @@ function InvoiceForm({ lookups, setLookups, data, onReload }) {
                         /* purchase order */
                         <>
                             <button className="btn" onClick={() => navigate(backTo)}>Close</button>
-                            <button className="btn btn-warning" disabled={!saved || locked} onClick={() => setTicket({ ...buildBody(), action: "VOID" })}>VOID</button>
+                            <button className="btn btn-warning" disabled={!saved || locked || voiding} onClick={() => setConfirmVoid(true)}>{voiding ? "VOIDING…" : "VOID"}</button>
                             {canForceClose && (
                                 <button className="btn btn-danger" onClick={() => setConfirmClose(true)} disabled={closing}
                                     title={receipt?.received > 0 ? `${receipt.received} of ${receipt.ordered} received · ${receipt.left} left` : "Close this partly received PO"}>
@@ -1060,6 +1078,15 @@ function InvoiceForm({ lookups, setLookups, data, onReload }) {
             </div>
 
             {/* ---------- dialogs ---------- */}
+            {confirmVoid && (
+                <ConfirmDialog
+                    title={`Void ${f.invoiceNo}?`}
+                    message="The purchase order will be voided right away and can't be edited or received after this."
+                    confirmLabel={voiding ? "Voiding…" : "Void"}
+                    onCancel={() => !voiding && setConfirmVoid(false)}
+                    onConfirm={voidPo}
+                />
+            )}
             {showLogs && <PoLogsModal poNumber={f.invoiceNo} onClose={() => setShowLogs(false)} />}
             {confirmClose && (
                 <ConfirmDialog
@@ -2453,7 +2480,6 @@ export function PoLogsModal({ poNumber, onClose }) {
     const [rows, setRows] = useState(null);
     const [error, setError] = useState("");
     useEffect(() => {
-        WWW
         apiFetch(`/purchase-orders/${encodeURIComponent(poNumber)}/logs`)
             .then((r) => setRows(r.rows || []))
             .catch((e) => setError(e.message || "Couldn't load the logs."));

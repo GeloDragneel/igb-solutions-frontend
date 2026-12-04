@@ -664,6 +664,11 @@ export default function Settings() {
                     <button className="btn btn-primary" onClick={() => setAskSave(true)} disabled={!dirty || saving}>
                         {saving ? "Saving…" : "Save changes"}
                     </button>
+
+                    <button className="btn btn-primary" onClick={() => sampleButton()} >
+                        Sample
+                    </button>
+
                 </div>
             </header>
 
