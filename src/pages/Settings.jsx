@@ -10,6 +10,7 @@ import { useAuth, apiFetch } from "../context/AuthContext";
 import { CoaPicker, PwInput } from "./client/ClientPopups";
 import "./client/ClientCoa.css";
 import "./SettingsCoaTour.css";
+import "./SettingsCorNote.css";
 import { WhNoticeDocs, uploadIdFile } from "./SettingsDocs";
 import ValidIdsPanel from "./ValidIdsPanel";
 
@@ -219,6 +220,8 @@ export default function Settings() {
     const [data, setData] = useState(null);
     const [error, setError] = useState("");
     const [section, setSection] = useState("profile");
+    // "Upload COR" (Classification & Compliance) → Valid IDs & Permits with the Add document popup on that type
+    const [idsAdd, setIdsAdd] = useState(null);
     // ?welcome=1 (just signed up): guided fill-up of every section
     const location = useLocation();
     const navigate = useNavigate();
@@ -791,6 +794,15 @@ export default function Settings() {
                                     </>
                                 ) : (
                                     <>
+                                        {/* Civil status and Gender switched */}
+                                        <div className="field">
+                                            <span className="field-label">Civil status</span>
+                                            <SearchSelect value={form.civ_stat_id} options={opts(L.civil)} onChange={(v) => set({ civ_stat_id: v })} aria-label="Civil status" />
+                                        </div>
+                                        <label className="field">
+                                            <span className="field-label">Date of birth</span>
+                                            <input type="date" className="input" value={form.birthdate} onChange={(e) => set({ birthdate: e.target.value })} />
+                                        </label>
                                         <div className="field">
                                             <span className="field-label">Gender</span>
                                             <div className="st-seg" role="radiogroup" aria-label="Gender">
@@ -802,22 +814,16 @@ export default function Settings() {
                                                 ))}
                                             </div>
                                         </div>
-                                        <label className="field">
-                                            <span className="field-label">Date of birth</span>
-                                            <input type="date" className="input" value={form.birthdate} onChange={(e) => set({ birthdate: e.target.value })} />
-                                        </label>
-                                        <div className="field">
-                                            <span className="field-label">Civil status</span>
-                                            <SearchSelect value={form.civ_stat_id} options={opts(L.civil)} onChange={(v) => set({ civ_stat_id: v })} aria-label="Civil status" />
-                                        </div>
                                     </>
                                 )}
+                                {/* Client status – hidden
                                 {!federated && (
                                     <div className="field">
                                         <span className="field-label">Client status</span>
                                         <SearchSelect value={form.status_id} options={opts(L.status)} onChange={(v) => set({ status_id: v })} aria-label="Client status" />
                                     </div>
                                 )}
+                                */}
                             </div>
                             <p className="st-note"><b className="st-req">*</b> Required</p>
                         </>
@@ -978,6 +984,20 @@ export default function Settings() {
                                 })}
                                 {!(L.compliance || []).length && <p className="muted">No compliance items found.</p>}
                             </div>
+                            {/* where the compliance comes from */}
+                            <div className="st-cor-note" role="note">
+                                <span className="st-cor-ico" aria-hidden="true">
+                                    <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" /><path d="M14 2v6h6" /><path d="M9 13h6" /><path d="M9 17h4" /></svg>
+                                </span>
+                                <div className="st-cor-body">
+                                    <b>Base the compliance on the Certificate of Registration (COR)</b>
+                                    <p>Tick only the tax types and BIR forms listed on the client's <span className="st-cor-tag">BIR Form 2303</span>. The BIR calendar and reminders follow what is ticked here.</p>
+                                </div>
+                                <button type="button" className="btn btn-primary btn-sm st-cor-btn" onClick={() => { setIdsAdd("BIR 2303 (COR)"); go("ids"); }}>
+                                    <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><path d="m17 8-5-5-5 5" /><path d="M12 3v12" /></svg>
+                                    Upload COR
+                                </button>
+                            </div>
                         </>
                     )}
 
@@ -1002,7 +1022,8 @@ export default function Settings() {
                     {/* VALID IDS & PERMITS */}
                     {section === "ids" && (
                         <ValidIdsPanel ids={data.valid_ids} setIds={(v) => setData((d) => ({ ...d, valid_ids: v }))}
-                            docs={docs} setDocs={setDocs} notify={notify} />
+                            docs={docs} setDocs={setDocs} notify={notify}
+                            openAdd={idsAdd} onOpened={() => setIdsAdd(null)} />
                     )}
 
                     {/* BUSINESS ACCOUNTS */}
@@ -1152,7 +1173,7 @@ export default function Settings() {
                     }
                 >
                     <div className="st-tabs" role="tablist">
-                        {[["info", "Information"], ["address", "Address & contact"], ["login", "Login"], ["coa", "Charts of account"]].map(([k, l]) => (
+                        {[["info", "Information"], ["address", "Address & contact"], /* ["login", "Login"], – hidden */["coa", "Charts of account"]].map(([k, l]) => (
                             <button key={k} type="button" role="tab" aria-selected={acctTab === k} data-tour={`tab-${k}`}
                                 className={`st-tab ${acctTab === k ? "is-active" : ""}`} onClick={() => setAcctTab(k)}>{l}</button>
                         ))}
@@ -1192,6 +1213,7 @@ export default function Settings() {
                                     <input className="input mono" value={acct.rdo} placeholder="000" onChange={(e) => setA({ rdo: e.target.value })} />
                                 </label>
                             )}
+                            {/* Account status + Active – hidden
                             {!federated && (
                                 <div className="field">
                                     <span className="field-label">Account status</span>
@@ -1202,6 +1224,7 @@ export default function Settings() {
                                 <input type="checkbox" checked={!!acct.is_active} onChange={(e) => setA({ is_active: e.target.checked })} />
                                 <span>Active</span>
                             </label>
+                            */}
                         </div>
                     )}
 

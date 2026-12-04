@@ -1,0 +1,91 @@
+/* Settings → Classification & Compliance: "based on the COR" note under the list */
+.st-cor-note {
+    display: flex;
+    gap: 12px;
+    align-items: flex-start;
+    margin-top: 16px;
+    padding: 14px 16px;
+    border: 1px solid rgba(37, 99, 235, .22);
+    border-left: 4px solid #2563eb;
+    border-radius: 12px;
+    background: linear-gradient(180deg, rgba(37, 99, 235, .07), rgba(37, 99, 235, .03));
+}
+
+.st-cor-ico {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 34px;
+    height: 34px;
+    border-radius: 10px;
+    background: #2563eb;
+    color: #fff;
+}
+
+.st-cor-note b {
+    display: block;
+    font-size: 14px;
+    color: var(--text, #0f172a);
+}
+
+.st-cor-note p {
+    margin: 4px 0 0;
+    font-size: 13px;
+    line-height: 1.5;
+    color: var(--muted, #64748b);
+}
+
+.st-cor-tag {
+    display: inline-block;
+    padding: 1px 8px;
+    border-radius: 999px;
+    background: rgba(37, 99, 235, .12);
+    color: #1d4ed8;
+    font-weight: 700;
+    font-size: 12px;
+    white-space: nowrap;
+}
+
+[data-theme="dark"] .st-cor-note {
+    background: rgba(59, 130, 246, .1);
+    border-color: rgba(96, 165, 250, .3);
+    border-left-color: #3b82f6;
+}
+
+[data-theme="dark"] .st-cor-note b {
+    color: #e2e8f0;
+}
+
+[data-theme="dark"] .st-cor-tag {
+    background: rgba(96, 165, 250, .18);
+    color: #93c5fd;
+}
+
+/* "Upload COR" button on the right of the note (below on phones) */
+.st-cor-note {
+    align-items: center;
+}
+
+.st-cor-body {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+.st-cor-btn {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    white-space: nowrap;
+}
+
+@media (max-width: 640px) {
+    .st-cor-note {
+        flex-wrap: wrap;
+    }
+
+    .st-cor-btn {
+        width: 100%;
+        justify-content: center;
+    }
+}

@@ -22,9 +22,15 @@ export const DOC_TYPES = [
     "CDA CERTIFICATE", "CERT. OF TAX EXCEPTION", "DTI CERTIFICATION", "GIS FORM", "PCAB", "PHILGEPS", "SEC CERTIFICATE", "TAX CLEARANCE",
 ];
 
-export default function ValidIdsPanel({ ids, setIds, docs, setDocs, notify }) {
+export default function ValidIdsPanel({ ids, setIds, docs, setDocs, notify, openAdd, onOpened }) {
     const [show, setShow] = useState("all");          // all | missing
     const [pop, setPop] = useState(null);             // null | {} (new) | the ID row (edit)
+    // opened from another page (e.g. "Upload COR") → Add document with that Document Type
+    useEffect(() => {
+        if (!openAdd) return;
+        setPop({ mode: "doc", institution: openAdd });
+        onOpened?.();
+    }, [openAdd]); // eslint-disable-line react-hooks/exhaustive-deps
     const [del, setDel] = useState(null);
 
     const docOf = (v) => docs.find((d) => d.doc_type === "valid_id" && Number(d.valid_id_id) === Number(v.id));
@@ -145,7 +151,7 @@ export default function ValidIdsPanel({ ids, setIds, docs, setDocs, notify }) {
             </section>
 
             {pop && (
-                <IdPopup row={pop.id ? pop : null} doc={pop.id ? docOf(pop) : null} mode={pop.mode || "doc"} used={ids}
+                <IdPopup row={pop.id ? pop : null} doc={pop.id ? docOf(pop) : null} mode={pop.mode || "doc"} used={ids} preset={pop.id ? null : pop.institution}
                     onClose={() => setPop(null)} notify={notify}
                     onSaved={(validIds, documents, msg) => { if (validIds) setIds(validIds); if (documents) setDocs(documents); setPop(null); notify(msg); }} />
             )}
@@ -193,10 +199,10 @@ function Thumb({ doc, onOpen, label }) {
 }
 
 /* ---------- Add / Edit popup: Upload → Type → ID number → Date issued → Valid until ---------- */
-function IdPopup({ row, doc, mode, used, onClose, onSaved, notify }) {
+function IdPopup({ row, doc, mode, used, preset, onClose, onSaved, notify }) {
     const [f, setF] = useState({
-        // TIN → "BIR" · document: the first type the client doesn't have yet
-        institution: row?.institution || (mode === "tin" ? "BIR" : DOC_TYPES.find((x) => !used.some((v) => String(v.institution).toUpperCase() === x)) || DOC_TYPES[0]),
+        // TIN → "BIR" · document: the type asked for (preset) or the first type the client doesn't have yet
+        institution: row?.institution || preset || (mode === "tin" ? "BIR" : DOC_TYPES.find((x) => !used.some((v) => String(v.institution).toUpperCase() === x)) || DOC_TYPES[0]),
         id_num: row ? fmtIdFor(row.institution, row.id_num) : "",
         issued_at: doc?.issued_at ? String(doc.issued_at).slice(0, 10) : "",
         expires_at: doc?.expires_at ? String(doc.expires_at).slice(0, 10) : "",
@@ -282,7 +288,12 @@ function IdPopup({ row, doc, mode, used, onClose, onSaved, notify }) {
             setScan(e.message || "Couldn't read the file.");
         }
     };
-
+    const apiUpload = (url, fields, file) => {
+        const fd = new FormData();
+        Object.entries(fields || {}).forEach(([k, v]) => { if (v !== null && v !== undefined && v !== "") fd.append(k, v); });
+        fd.append("file", file, file.name);
+        return apiForm(url, fd);
+    };
     const save = async () => {
         const n = f.id_num.trim();
         if (!n) { notify("Enter the ID number.", "error"); return; }
