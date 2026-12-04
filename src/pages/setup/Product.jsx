@@ -262,6 +262,14 @@ export function ProductForm({ record, opts: optsProp, accounts, defaultName = ""
     sold_by_qty: record ? record.sold_by_qty !== false : true,
     sold_by_amount: !!record?.sold_by_amount,
   }));
+  // Tax Type is hidden: always VAT (a product that already has another tax type keeps it)
+  const vatId = useMemo(() => {
+    const isVat = (t) => /vat/i.test(t.name || "") && !/non|exempt|zero/i.test(t.name || "");
+    return opts.tax_types.find((t) => isVat(t) && /^\s*vat(able)?\s*$/i.test(t.name || ""))?.id ?? opts.tax_types.find(isVat)?.id ?? "";
+  }, [opts.tax_types]);
+  useEffect(() => {
+    if (vatId && !f.tax_type_id) set("tax_type_id", String(vatId));
+  }, [vatId]); // eslint-disable-line react-hooks/exhaustive-deps
   const [units, setUnits] = useState([]);
   const [classHelp, setClassHelp] = useState(false);   // Item Class "?" popup
   const [classProducts, setClassProducts] = useState(null);   // your products → samples per class
@@ -637,33 +645,23 @@ export function ProductForm({ record, opts: optsProp, accounts, defaultName = ""
                   <Field label="Description *" error={errors.description}>
                     <input className="input" value={f.description} onChange={(e) => set("description", e.target.value)} />
                   </Field>
-                  <div className="pf-row2">
-                    <div className="field">
-                      <span className="field-label pc-label">
-                        Item Class *
-                        <button type="button" className="pc-help" onClick={openClassHelp} title="What is each Item Class?" aria-label="Item Class samples">?</button>
-                      </span>
-                      <SearchSelect
-                        value={f.item_class_id}
-                        onChange={(v) => set("item_class_id", v)}
-                        options={[{ value: "", label: "— Select —" }, ...opts.item_classes.map((c) => ({ value: String(c.id), label: c.name }))]}
-                        aria-label="Item Class"
-                      />
-                      {errors.item_class_id && <div className="field-error">{errors.item_class_id}</div>}
-                      {KIND_TAB[kind] && (
-                        <button type="button" className="pcd-goto" onClick={() => setTab("details")}>Set up {KIND_TAB[kind]} →</button>
-                      )}
-                    </div>
-                    <div className="field">
-                      <span className="field-label">Tax Type</span>
-                      <SearchSelect
-                        value={f.tax_type_id}
-                        onChange={(v) => set("tax_type_id", v)}
-                        options={[{ value: "", label: "— None —" }, ...opts.tax_types.map((t) => ({ value: String(t.id), label: t.name }))]}
-                        aria-label="Tax Type"
-                      />
-                    </div>
+                  <div className="field">
+                    <span className="field-label pc-label">
+                      Item Class *
+                      <button type="button" className="pc-help" onClick={openClassHelp} title="What is each Item Class?" aria-label="Item Class samples">?</button>
+                    </span>
+                    <SearchSelect
+                      value={f.item_class_id}
+                      onChange={(v) => set("item_class_id", v)}
+                      options={[{ value: "", label: "— Select —" }, ...opts.item_classes.map((c) => ({ value: String(c.id), label: c.name }))]}
+                      aria-label="Item Class"
+                    />
+                    {errors.item_class_id && <div className="field-error">{errors.item_class_id}</div>}
+                    {KIND_TAB[kind] && (
+                      <button type="button" className="pcd-goto" onClick={() => setTab("details")}>Set up {KIND_TAB[kind]} →</button>
+                    )}
                   </div>
+                  {/* Tax Type hidden – saved as VAT (see vatId) */}
                   <div className="field">
                     <span className="field-label">Item Life</span>
                     <div className="pl-row">

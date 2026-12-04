@@ -355,17 +355,22 @@ function IdPopup({ row, doc, mode, used, onClose, onSaved, notify }) {
                         placeholder={isBir(f.institution) ? "000-000-000" : "e.g. 2026-004512"} onChange={(e) => set({ id_num: fmtIdFor(f.institution, e.target.value) })}
                         onKeyDown={(e) => { if (e.key === "Enter") save(); }} />
                 </label>
-                <div className="vi-pop-2">
-                    <label className="field">
-                        <span className="field-label">Date issued</span>
-                        <input type="date" className="input" value={f.issued_at} disabled={!canDate} onChange={(e) => set({ issued_at: e.target.value })} />
-                    </label>
-                    <label className="field">
-                        <span className="field-label">Valid until</span>
-                        <input type="date" className="input" value={f.expires_at} disabled={!canDate} onChange={(e) => set({ expires_at: e.target.value })} />
-                    </label>
-                </div>
-                {!canDate && <p className="vi-hint">Upload the copy to save the dates with it.</p>}
+                {/* BIR TIN: no Date issued / Valid until */}
+                {mode !== "tin" && (
+                    <>
+                        <div className="vi-pop-2">
+                            <label className="field">
+                                <span className="field-label">Date issued</span>
+                                <input type="date" className="input" value={f.issued_at} disabled={!canDate} onChange={(e) => set({ issued_at: e.target.value })} />
+                            </label>
+                            <label className="field">
+                                <span className="field-label">Valid until</span>
+                                <input type="date" className="input" value={f.expires_at} disabled={!canDate} onChange={(e) => set({ expires_at: e.target.value })} />
+                            </label>
+                        </div>
+                        {!canDate && <p className="vi-hint">Upload the copy to save the dates with it.</p>}
+                    </>
+                )}
             </div>
         </Modal>
     );
