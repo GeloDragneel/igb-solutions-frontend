@@ -72,12 +72,12 @@ export default function Header({ onMenu }) {
 
   // name/email/role from the login (an old name saved in this browser is still shown)
   const [savedProfile] = useStored(`bizdesk-profile-${user?.username || "guest"}`, null);
-  const profile = savedProfile || {
-    name: user?.name || "User",
-    email: user?.email || "",
-    role: user?.role || "",
+  // email always from the login: Client / Staff / Social → email · Client staff → username
+  const profile = {
+    name: savedProfile?.name || user?.name || "User",
+    email: user?.email || savedProfile?.email || "",
+    role: savedProfile?.role || user?.role || "",
   };
-
   const [notifOpen, setNotifOpen] = useState(false);
   const [userOpen, setUserOpen] = useState(false);
   const [confirmSignOut, setConfirmSignOut] = useState(false);
@@ -204,7 +204,7 @@ export default function Header({ onMenu }) {
       </span>
     );
   }
-
+  console.log('profile', profile);
   return (
     <header className="topbar">
       <button className="icon-btn ghost" onClick={onMenu} aria-label="Toggle menu">
