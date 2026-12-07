@@ -1,0 +1,65 @@
+/* User menu → "Theme · Merry Christmas" (the holiday theme moved here from the middle of the header) */
+.user-menu-item.sn-um {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.sn-um-ico {
+    flex: none;
+    display: inline-grid;
+    place-items: center;
+    width: 17px;
+    font-size: 15px;
+    line-height: 1;
+}
+
+.sn-um-ico svg {
+    width: 18px;
+    height: auto;
+}
+
+.sn-um-text {
+    flex: none;
+}
+
+.sn-um-val {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-align: right;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 12px;
+    color: var(--muted, #64748b);
+}
+
+.sn-um-caret {
+    flex: none;
+    color: var(--muted, #94a3b8);
+    transition: transform .15s;
+}
+
+.sn-um.is-open {
+    background: rgba(37, 99, 235, .08);
+}
+
+.sn-um.is-open .sn-um-caret {
+    transform: rotate(180deg);
+}
+
+/* the list beside the menu, above the user menu */
+.sn-menu.sn-menu-um {
+    z-index: 4200;
+    overflow-y: auto;
+}
+
+@media (max-width: 640px) {
+    .sn-um-caret {
+        transform: rotate(-90deg);
+    }
+
+    .sn-um.is-open .sn-um-caret {
+        transform: rotate(90deg);
+    }
+}

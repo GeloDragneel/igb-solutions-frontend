@@ -10,6 +10,8 @@ import BirthdayPopup from "./BirthdayPopup";
 import NotificationBell from "./NotificationBell";
 import AiAssistant from "./AiAssistant";
 import Messenger from "./Messenger";
+import NavSearch from "./NavSearch";
+import { SeasonMenuItem } from "./SeasonTheme";
 import "./PersonAvatar.css"; // header photo styles
 import "./HeaderMobile.css"; // phone layout: one clean row
 import { useAppData, saleBalance } from "../context/AppDataContext";
@@ -43,7 +45,8 @@ function useTheme() {
 function useDismiss(open, setOpen, ref) {
   useEffect(() => {
     if (!open) return;
-    const onDown = (e) => !ref.current?.contains(e.target) && setOpen(false);
+    // the theme list (opened from the user menu) is outside the menu – clicks there keep the menu open
+    const onDown = (e) => !ref.current?.contains(e.target) && !e.target.closest?.(".sn-menu-um") && setOpen(false);
     const onKey = (e) => e.key === "Escape" && setOpen(false);
     document.addEventListener("mousedown", onDown);
     window.addEventListener("keydown", onKey);
@@ -235,6 +238,8 @@ export default function Header({ onMenu }) {
         <span className="hd-hello">{greeting()},</span>
         {businessArea}
       </div>
+      {/* middle of the header: search the menu (the holiday theme is in the user menu now) */}
+      <NavSearch />
       <div className="topbar-right">
         {/* birthday today: animated cake (click = celebrants) · pops up by itself once after login */}
         {/* <BirthdayPopup /> */}
@@ -283,6 +288,8 @@ export default function Header({ onMenu }) {
                 <Icon name={theme === "dark" ? "sun" : "moon"} size={17} />
                 {theme === "dark" ? "Light mode" : "Dark mode"}
               </button>
+              {/* holiday / season theme (was the title in the middle of the header) */}
+              <SeasonMenuItem onDone={() => setUserOpen(false)} />
               <button role="menuitem" className="user-menu-item" onClick={() => { setUserOpen(false); navigate("/help"); }}>
                 <Icon name="help" size={17} /> Help &amp; support
               </button>

@@ -6,6 +6,7 @@ import { NAV } from "./routesMeta";
 import { useAuth, apiFetch } from "../context/AuthContext";
 import { useToast } from "./Toast";
 import "./Sidebar.css";
+import { publishNav } from "./NavSearch";
 
 // user.type from AuthController::userPayload (UserStaff → "Staff", UserClient → "Client", UserClientStaff → "ClientStaff")
 const USER_TYPES = {
@@ -224,6 +225,11 @@ export default function Sidebar({ open, collapsed, onNavigate, onReady }) {
   // until we know who this is (and, for staff, their /staff-access), show no menu at all
   const deciding = !user || (isStaffType && !access);
   const nav = useMemo(() => (deciding ? [] : buildNav(mode, access, user?.type, rights)), [deciding, mode, access, user?.type, rights]);
+
+  // header search: every page this login may open (both sides when it can switch FEMS ⇄ STAFF)
+  const searchNav = useMemo(() => (deciding ? [] : (canSwitch ? ["fems", "staff"] : [mode])
+    .flatMap((m) => buildNav(m, access, user?.type, rights))), [deciding, canSwitch, mode, access, user?.type, rights]);
+  useEffect(() => { publishNav(searchNav); }, [searchNav]);
 
   const activeGroup = groupOf(pathname);
   const [expanded, setExpanded] = useState(activeGroup); // one group open at a time

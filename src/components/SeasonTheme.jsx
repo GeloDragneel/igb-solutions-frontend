@@ -20,8 +20,10 @@ import { createPortal } from "react-dom";
 import { useLocation } from "react-router-dom";
 import { HalloweenHeader, HalloweenSidebar, Pumpkin } from "./HalloweenTheme";
 import "./SeasonTheme.css";
+import "./SeasonMenu.css";
 
 const KEY = "igb-season";
+const EVT = "igb-season";          // user menu → the theme (same browser tab)
 
 /* lunar new year (Chinese New Year) dates – add a line for later years */
 const CNY = { 2025: "01-29", 2026: "02-17", 2027: "02-06", 2028: "01-26", 2029: "02-13", 2030: "02-03", 2031: "01-23", 2032: "02-11", 2033: "01-31", 2034: "02-19", 2035: "02-08" };
@@ -1220,6 +1222,12 @@ function SeasonThemeOn() {
     useEffect(() => {
         try { localStorage.setItem(KEY, choice); } catch { /* ignore */ }
     }, [choice]);
+    // picked in the user menu (Header → SeasonMenuItem)
+    useEffect(() => {
+        const on = (e) => setChoice(e.detail);
+        window.addEventListener(EVT, on);
+        return () => window.removeEventListener(EVT, on);
+    }, []);
     const top = useHost(".topbar");
     const side = useHost(".sidebar");
 
@@ -1244,10 +1252,68 @@ function SeasonThemeOn() {
             {top && createPortal(
                 <>
                     {t && <t.header key={active} />}
-                    <Switcher active={active} choice={choice} today={today} onPick={setChoice} />
+                    {/* the title in the middle of the header moved to the user menu (SeasonMenuItem) – the header has the menu search there now
+                    <Switcher active={active} choice={choice} today={today} onPick={setChoice} /> */}
                 </>, top)}
             {side && t && createPortal(<SidePin side={side}><t.sidebar key={active} /></SidePin>, side)}
-            <SettingsDock choice={choice} today={today} onPick={setChoice} classes={classes} />
+            {/* floating cog on the right edge – hidden (the theme is in the user menu now)
+            <SettingsDock choice={choice} today={today} onPick={setChoice} classes={classes} /> */}
+        </>
+    );
+}
+
+/* ---------- user menu item (Header): "Theme · Merry Christmas" → the theme list opens beside the menu ---------- */
+export function SeasonMenuItem({ onDone }) {
+    const [choice, setChoiceState] = useState(readChoice);
+    const today = useMemo(() => seasonFor(), []);
+    const [open, setOpen] = useState(false);
+    const [pos, setPos] = useState(null);
+    const btn = useRef(null);
+    const pop = useRef(null);
+
+    useLayoutEffect(() => {
+        if (!open) return undefined;
+        const place = () => {
+            const r = btn.current?.getBoundingClientRect();
+            if (!r) return;
+            const w = Math.min(344, window.innerWidth - 16);
+            // beside the user menu (left of it); no room → under the item
+            const left = r.left - w - 10 >= 8 ? r.left - w - 10 : Math.max(8, Math.min(window.innerWidth - w - 8, r.right - w));
+            const top = r.left - w - 10 >= 8 ? Math.max(8, r.top - 8) : r.bottom + 6;
+            setPos({ top, left, maxHeight: `calc(100vh - ${Math.round(top) + 12}px)` });
+        };
+        place();
+        const off = (e) => !pop.current?.contains(e.target) && !btn.current?.contains(e.target) && setOpen(false);
+        const esc = (e) => { if (e.key === "Escape") { e.stopPropagation(); setOpen(false); } };
+        document.addEventListener("mousedown", off);
+        document.addEventListener("keydown", esc, true);
+        window.addEventListener("resize", place);
+        return () => { document.removeEventListener("mousedown", off); document.removeEventListener("keydown", esc, true); window.removeEventListener("resize", place); };
+    }, [open]);
+
+    const pick = (v) => {
+        try { localStorage.setItem(KEY, v); } catch { /* ignore */ }
+        window.dispatchEvent(new CustomEvent(EVT, { detail: v }));
+        setChoiceState(v);
+        setOpen(false);
+        onDone?.();
+    };
+    const active = choice === "auto" ? today : choice === "off" ? null : choice;
+
+    return (
+        <>
+            <button ref={btn} type="button" role="menuitem" className={`user-menu-item sn-um${open ? " is-open" : ""}`}
+                onClick={() => setOpen(!open)} aria-haspopup="menu" aria-expanded={open}>
+                <span className="sn-um-ico" aria-hidden="true">{active ? TILE_ICON[active] || THEMES[active].icon : "🎨"}</span>
+                <span className="sn-um-text">Theme</span>
+                <span className="sn-um-val">{active ? titleOf(active) : "Off"}{choice === "auto" && active ? " · Auto" : ""}</span>
+                <svg className="sn-um-caret" width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path d="m15 6-6 6 6 6" stroke="currentColor" strokeWidth="2.4" fill="none" strokeLinecap="round" strokeLinejoin="round" /></svg>
+            </button>
+            {open && pos && createPortal(
+                <div ref={pop} className="sn-menu sn-menu-um" role="menu" style={pos}>
+                    <ThemeOptions choice={choice} today={today} onPick={pick} />
+                    <p className="sn-menu-note">Only changes this browser.</p>
+                </div>, document.body)}
         </>
     );
 }

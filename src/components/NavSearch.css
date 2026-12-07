@@ -1,0 +1,439 @@
+/* Header: search the menu (middle of the header) */
+.ns {
+    display: flex;
+    align-items: center;
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    transform: translate(-50%, -50%);
+    width: min(448px, 36vw);
+    z-index: 6;
+}
+
+/* the phone button: hidden on desktop (.icon-btn in the app CSS sets its own display, so this needs to win) */
+.ns>.ns-mbtn.icon-btn {
+    display: none !important;
+}
+
+.ns-box {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+.ns-box {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    height: 40px;
+    padding: 0 10px 0 12px;
+    border: 1px solid var(--border, #e2e8f0);
+    border-radius: 12px;
+    background: var(--card, #fff);
+    box-shadow: 0 1px 2px rgba(15, 23, 42, .04);
+    transition: border-color .15s, box-shadow .15s;
+}
+
+.ns-box:hover {
+    border-color: #cbd5e1;
+}
+
+.ns-box.is-open,
+.ns-box:focus-within {
+    border-color: #2563eb;
+    box-shadow: 0 0 0 3px rgba(37, 99, 235, .15);
+}
+
+.ns-ico {
+    flex: none;
+    color: var(--muted, #64748b);
+}
+
+.ns-input {
+    flex: 1 1 auto;
+    min-width: 0;
+    height: 100%;
+    border: 0;
+    outline: 0;
+    background: transparent;
+    color: var(--text, #0f172a);
+    font: inherit;
+    font-size: 14px;
+}
+
+/* no focus outline / border on the input itself (the box shows the focus) – the app's input:focus style is overridden */
+.ns .ns-box .ns-input,
+.ns .ns-box .ns-input:focus,
+.ns .ns-box .ns-input:focus-visible {
+    border: 0 !important;
+    outline: 0 !important;
+    box-shadow: none !important;
+    background: transparent !important;
+    padding: 0 !important;
+    border-radius: 0 !important;
+}
+
+.ns-input::placeholder {
+    color: var(--muted, #94a3b8);
+}
+
+.ns-kbd,
+.ns-foot kbd {
+    flex: none;
+    padding: 1px 6px;
+    border: 1px solid var(--border, #e2e8f0);
+    border-bottom-width: 2px;
+    border-radius: 6px;
+    background: var(--bg, #f8fafc);
+    color: var(--muted, #64748b);
+    font: 600 11px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+.ns-clear {
+    flex: none;
+    width: 22px;
+    height: 22px;
+    border: 0;
+    border-radius: 50%;
+    background: rgba(100, 116, 139, .14);
+    color: var(--muted, #64748b);
+    font-size: 15px;
+    line-height: 1;
+    cursor: pointer;
+}
+
+.ns-pop {
+    position: absolute;
+    top: calc(100% + 6px);
+    left: 0;
+    right: 0;
+    overflow: hidden;
+    border: 1px solid var(--border, #e2e8f0);
+    border-radius: 14px;
+    background: var(--card, #fff);
+    box-shadow: 0 18px 40px rgba(15, 23, 42, .18);
+    animation: ns-in .12s ease-out;
+}
+
+@keyframes ns-in {
+    from {
+        opacity: 0;
+        transform: translateY(-4px);
+    }
+}
+
+.ns-head {
+    padding: 10px 14px 4px;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: .06em;
+    text-transform: uppercase;
+    color: var(--muted, #64748b);
+}
+
+.ns-list {
+    max-height: min(420px, 60vh);
+    margin: 0;
+    padding: 6px;
+    overflow-y: auto;
+    list-style: none;
+}
+
+.ns-item {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 10px;
+    border-radius: 10px;
+    cursor: pointer;
+}
+
+.ns-item.is-hi {
+    background: rgba(37, 99, 235, .08);
+}
+
+.ns-item-ico {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 30px;
+    height: 30px;
+    border-radius: 8px;
+    background: rgba(37, 99, 235, .1);
+    color: #2563eb;
+}
+
+.ns-item-text {
+    flex: 1 1 auto;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+}
+
+.ns-item-text b {
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--text, #0f172a);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.ns-item-text b mark {
+    padding: 0;
+    background: none;
+    color: #2563eb;
+    font-weight: 800;
+}
+
+.ns-item-text small {
+    font-size: 12px;
+    color: var(--muted, #64748b);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.ns-enter {
+    flex: none;
+    color: var(--muted, #94a3b8);
+    opacity: 0;
+    font-size: 13px;
+}
+
+.ns-item.is-hi .ns-enter {
+    opacity: 1;
+}
+
+.ns-none {
+    padding: 16px;
+    text-align: center;
+    font-size: 13px;
+    color: var(--muted, #64748b);
+}
+
+.ns-foot {
+    display: flex;
+    gap: 14px;
+    padding: 8px 14px;
+    border-top: 1px solid var(--border, #e2e8f0);
+    background: var(--bg, #f8fafc);
+    font-size: 11px;
+    color: var(--muted, #64748b);
+}
+
+.ns-foot span {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+}
+
+/* dark mode */
+[data-theme="dark"] .ns-box {
+    background: #0f172a;
+    border-color: #334155;
+}
+
+[data-theme="dark"] .ns-input {
+    color: #e2e8f0;
+}
+
+[data-theme="dark"] .ns-pop {
+    background: #0f172a;
+    border-color: #334155;
+    box-shadow: 0 18px 40px rgba(0, 0, 0, .5);
+}
+
+[data-theme="dark"] .ns-item.is-hi {
+    background: rgba(96, 165, 250, .12);
+}
+
+[data-theme="dark"] .ns-item-text b {
+    color: #e2e8f0;
+}
+
+[data-theme="dark"] .ns-item-text b mark {
+    color: #93c5fd;
+}
+
+[data-theme="dark"] .ns-item-ico {
+    background: rgba(96, 165, 250, .15);
+    color: #93c5fd;
+}
+
+[data-theme="dark"] .ns-foot {
+    background: #111827;
+    border-color: #334155;
+}
+
+[data-theme="dark"] .ns-kbd,
+[data-theme="dark"] .ns-foot kbd {
+    background: #1e293b;
+    border-color: #334155;
+    color: #94a3b8;
+}
+
+/* medium screens: in the row, not over the business name */
+@media (max-width: 1180px) {
+    .ns {
+        position: static;
+        transform: none;
+        width: auto;
+        flex: 0 1 300px;
+        margin: 0 12px 0 auto;
+    }
+}
+
+/* phones: a search button; the box opens over the header */
+@media (max-width: 768px) {
+    .ns {
+        flex: none;
+        margin: 0 0 0 auto;
+    }
+
+    .ns>.ns-mbtn.icon-btn {
+        display: inline-grid !important;
+        place-items: center;
+    }
+
+    .ns-box {
+        display: none;
+    }
+
+    .ns.is-m .ns-box {
+        display: flex;
+        position: fixed;
+        top: 10px;
+        left: 10px;
+        right: 10px;
+        z-index: 4100;
+        height: 44px;
+        box-shadow: 0 12px 30px rgba(15, 23, 42, .25);
+    }
+
+    .ns-kbd,
+    .ns-foot {
+        display: none;
+    }
+}
+
+/* "+" before the search: New Sales Invoice / purchase / expense / Inventory Item / Journal entry */
+.ns {
+    gap: 8px;
+}
+
+.ns-new {
+    position: relative;
+    flex: none;
+}
+
+.ns-new-btn {
+    display: grid;
+    place-items: center;
+    width: 40px;
+    height: 40px;
+    padding: 0;
+    border: 0;
+    border-radius: 12px;
+    background: linear-gradient(135deg, #6366f1, #7c3aed);
+    color: #fff;
+    box-shadow: 0 6px 16px -6px rgba(99, 102, 241, .7);
+    cursor: pointer;
+    transition: transform .15s, box-shadow .15s;
+}
+
+.ns-new-btn:hover {
+    transform: translateY(-1px);
+    box-shadow: 0 10px 20px -8px rgba(99, 102, 241, .8);
+}
+
+.ns-new-btn svg {
+    transition: transform .2s;
+}
+
+.ns-new-btn.is-open svg {
+    transform: rotate(45deg);
+}
+
+.ns-new-menu {
+    position: absolute;
+    top: calc(100% + 8px);
+    left: 0;
+    z-index: 1000;
+    min-width: 220px;
+    padding: 6px;
+    border: 1px solid var(--border, #e2e8f0);
+    border-radius: 14px;
+    background: var(--surface, var(--card, #fff));
+    color: var(--text, #1b2437);
+    box-shadow: 0 18px 40px -12px rgba(15, 23, 42, .35);
+    animation: ns-in .12s ease-out;
+}
+
+.ns-new-item {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    padding: 9px 12px;
+    border: 0;
+    border-radius: 10px;
+    background: none;
+    color: inherit;
+    font: inherit;
+    font-size: 14px;
+    font-weight: 600;
+    text-align: left;
+    white-space: nowrap;
+    cursor: pointer;
+}
+
+.ns-new-item:hover {
+    background: rgba(99, 102, 241, .1);
+}
+
+.ns-new-ico {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 28px;
+    height: 28px;
+    border-radius: 8px;
+    background: rgba(99, 102, 241, .12);
+    color: #6366f1;
+}
+
+[data-theme="dark"] .ns-new-menu {
+    background: #0f172a;
+    border-color: #334155;
+    color: #e2e8f0;
+}
+
+[data-theme="dark"] .ns-new-item:hover {
+    background: rgba(129, 140, 248, .15);
+}
+
+[data-theme="dark"] .ns-new-ico {
+    background: rgba(129, 140, 248, .18);
+    color: #a5b4fc;
+}
+
+@media (max-width: 768px) {
+    .ns-new-btn {
+        width: 36px;
+        height: 36px;
+        border-radius: 10px;
+    }
+
+    .ns.is-m .ns-new {
+        display: none;
+    }
+
+    .ns-new-menu {
+        position: fixed;
+        top: 64px;
+        left: 10px;
+        right: 10px;
+        min-width: 0;
+    }
+}
