@@ -431,7 +431,8 @@ function InvoiceForm({ lookups, setLookups, data, onReload }) {
 
     const setLine = (i, patch) => setF((x) => ({ ...x, lines: x.lines.map((l, idx) => (idx === i ? { ...l, ...patch } : l)) }));
 
-    const locked = /VOID|CANCEL|CLOSED/i.test(f.status) || !!pendingTicket || (scanMode && scanStatus !== 0 && scanStatus !== 4);
+    // no tickets any more: an old pending ticket doesn't lock the PO
+    const locked = /VOID|CANCEL|CLOSED/i.test(f.status) || (scanMode && scanStatus !== 0 && scanStatus !== 4);
     // partly received (some, not all) → FORCE CLOSE: the rest won't be received
     const receipt = data?.receipt || null;
     const canForceClose = saved && !locked && (/PARTIAL/i.test(f.status) || (!!receipt && receipt.received > 0 && receipt.left > 0));
@@ -654,12 +655,36 @@ function InvoiceForm({ lookups, setLookups, data, onReload }) {
     const save = () => {
         setSaveError("");
         if (!validate()) return setSaveError("Please fix the highlighted fields.");
-        if (saved) setTicket({ ...buildBody(), action: "EDIT" });
-        else setReview(buildBody());
+        // saved PO → updated directly (no ticket / admin approval)
+        setReview(buildBody());
     };
 
     const submitNew = async () => {
         setSaving(true);
+        // saved PO: PUT /purchase-orders/{id} (direct update, no ticket)
+        if (saved) {
+            try {
+                const res = await apiFetch(`/purchase-orders/${f.id}`, { method: "PUT", body: JSON.stringify(review) });
+                await saveFiles(f.id);
+                if (pendingFile) {
+                    try {
+                        await apiUpload(`/purchase-orders/${f.id}/attachment`, pendingFile);
+                    } catch (err) {
+                        notify(`Purchase order updated, but the attachment failed: ${err.message}`, "error");
+                    }
+                }
+                notify(res.message || `${f.invoiceNo || "Purchase order"} updated`);
+                setReview(null);
+                setPendingFile(null);
+                onReload();
+            } catch (e) {
+                setSaveError(e.message || "Couldn't update the purchase order.");
+                setReview(null);
+            } finally {
+                setSaving(false);
+            }
+            return;
+        }
         try {
             const res = await apiFetch("/purchase-orders", { method: "POST", body: JSON.stringify(review) });
             await saveFiles(res.id);
@@ -809,7 +834,7 @@ function InvoiceForm({ lookups, setLookups, data, onReload }) {
 
                     {/* ---------- scrollable body ---------- */}
                     <div className="inv-body">
-                        {pendingTicket ? (
+                        {false && pendingTicket ? (   /* tickets removed – banner hidden */
                             <div className="inv-banner ticket-banner">
                                 <span>
                                     Ticket <strong>{pendingTicket.ticket_no}</strong> is pending admin approval. This purchase order can't be edited until it's approved.
