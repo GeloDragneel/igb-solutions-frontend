@@ -11,6 +11,7 @@ import { CoaPicker, PwInput } from "./client/ClientPopups";
 import "./client/ClientCoa.css";
 import "./SettingsCoaTour.css";
 import "./SettingsCorNote.css";
+import "./SettingsProgress.css";
 import { WhNoticeDocs, uploadIdFile } from "./SettingsDocs";
 import ValidIdsPanel from "./ValidIdsPanel";
 
@@ -354,6 +355,35 @@ export default function Settings() {
 
     const mainAccount = data?.accounts?.find(isMain) || data?.accounts?.[0];
     const bot = (L.bot || []).find((b) => String(b.id) === form?.business_ownership_type_id);
+
+    // profile completeness: every part that still has something empty → % done (hidden when 100%)
+    const progress = useMemo(() => {
+        if (!form) return null;
+        const has = (v) => String(v ?? "").trim() !== "";
+        const parts = {
+            profile: [["Last name", form.last_name], ["First name", form.first_name], ["Civil status", form.civ_stat_id],
+            ["Date of birth", form.birthdate], ["Gender", form.gender]],
+            contact: [["Cellphone number", form.phone_num], ["Email address", form.email_address], ["Province", form.province_id],
+            ["City / Municipality", form.city_id], ["Barangay", form.brgy_id], ["Street name / district", form.street]],
+            ownership: [["Business ownership type", form.business_ownership_type_id],
+            ...(bot?.details?.length ? [["Ownership detail", form.business_ownership_type_detail_id]] : []),
+            ["Date started", form.date_started], ["Date registered", form.date_registered], ["Date of operation", form.date_of_operation]],
+            classification: [["Classification (MSME)", form.msme_class], ["Compliance", form.compliance_ids.length ? "1" : ""]],
+            ids: [["At least one ID / permit", (data?.valid_ids?.length ?? 0) > 0 ? "1" : ""]],
+            accounts: [["A business account", (data?.accounts?.length ?? 0) > 0 ? "1" : ""],
+            ["Charts of account of every account", (data?.accounts?.length ?? 0) > 0 && noCoa.length === 0 ? "1" : ""]],
+        };
+        const bySection = {};
+        let done = 0;
+        let total = 0;
+        Object.entries(parts).forEach(([k, list]) => {
+            const d = list.filter(([, v]) => has(v)).length;
+            bySection[k] = { done: d, total: list.length, pct: Math.round((d / list.length) * 100), missing: list.filter(([, v]) => !has(v)).map(([l]) => l) };
+            done += d;
+            total += list.length;
+        });
+        return { pct: total ? Math.round((done / total) * 100) : 100, done, total, bySection };
+    }, [form, bot, data?.valid_ids, data?.accounts, noCoa]);
 
     const accCounts = useMemo(() => {
         const list = data?.accounts || [];
@@ -721,6 +751,27 @@ export default function Settings() {
                 );
             })()}
 
+            {!welcome && progress && progress.pct < 100 && (
+                <section className="sp-card" role="status" aria-label="Profile completeness">
+                    <div className="sp-ring" style={{ "--p": progress.pct }} aria-hidden="true"><b>{progress.pct}%</b></div>
+                    <div className="sp-body">
+                        <div className="sp-head">
+                            <b>Your business profile is {progress.pct}% complete</b>
+                            <span className="muted">{progress.done} of {progress.total} filled up</span>
+                        </div>
+                        <div className="sp-bar"><span style={{ width: `${progress.pct}%` }} /></div>
+                        <div className="sp-parts">
+                            {SECTIONS.filter(([k]) => progress.bySection[k] && progress.bySection[k].pct < 100).map(([k, l]) => (
+                                <button key={k} type="button" className={`sp-part ${section === k ? "is-on" : ""}`} onClick={() => go(k)}
+                                    title={`Missing: ${progress.bySection[k].missing.join(", ")}`}>
+                                    <span>{l}</span><em>{progress.bySection[k].pct}%</em>
+                                </button>
+                            ))}
+                        </div>
+                    </div>
+                </section>
+            )}
+
             {noCoa.length > 0 && !tour && (
                 <div className="coa-remind" role="status">
                     <span className="coa-remind-icon" aria-hidden="true">!</span>
@@ -744,6 +795,9 @@ export default function Settings() {
                         <button key={k} type="button" className={`st-nav-item ${section === k ? "is-active" : ""}`}
                             data-tour={`nav-${k}`} aria-current={section === k ? "page" : undefined} onClick={() => go(k)}>
                             <span>{l}</span>
+                            {progress?.bySection[k] && progress.bySection[k].pct < 100 && (
+                                <span className="sp-nav-pct" title={`Missing: ${progress.bySection[k].missing.join(", ")}`}>{progress.bySection[k].pct}%</span>
+                            )}
                             {k === "accounts" && <span className="st-badge">{data.accounts.length}</span>}
                             {k === "accounts" && noCoa.length > 0 && <span className="coa-dot" title="Some accounts have no Charts of account yet" aria-label="Needs attention" />}
                             {k === "ids" && <span className="st-badge">{data.valid_ids.length}</span>}

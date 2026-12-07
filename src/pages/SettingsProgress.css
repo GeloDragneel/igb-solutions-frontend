@@ -1,0 +1,159 @@
+/* Settings: profile completeness (shown only while something is still empty) */
+.sp-card {
+    display: flex;
+    gap: 16px;
+    align-items: center;
+    margin: 0 0 14px;
+    padding: 14px 18px;
+    border: 1px solid rgba(37, 99, 235, .2);
+    border-radius: 14px;
+    background: linear-gradient(180deg, rgba(37, 99, 235, .06), rgba(37, 99, 235, .02));
+}
+
+.sp-ring {
+    --p: 0;
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 58px;
+    height: 58px;
+    border-radius: 50%;
+    background: conic-gradient(#2563eb calc(var(--p) * 1%), rgba(37, 99, 235, .14) 0);
+}
+
+.sp-ring b {
+    display: grid;
+    place-items: center;
+    width: 46px;
+    height: 46px;
+    border-radius: 50%;
+    background: var(--card, #fff);
+    font-size: 13px;
+    color: #1d4ed8;
+}
+
+.sp-body {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+.sp-head {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 10px;
+    align-items: baseline;
+}
+
+.sp-head b {
+    font-size: 14px;
+    color: var(--text, #0f172a);
+}
+
+.sp-head .muted {
+    font-size: 12px;
+}
+
+.sp-bar {
+    height: 6px;
+    margin: 8px 0 10px;
+    border-radius: 999px;
+    background: rgba(37, 99, 235, .14);
+    overflow: hidden;
+}
+
+.sp-bar span {
+    display: block;
+    height: 100%;
+    border-radius: inherit;
+    background: #2563eb;
+    transition: width .3s ease;
+}
+
+.sp-parts {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.sp-part {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 10px;
+    border: 1px solid rgba(37, 99, 235, .25);
+    border-radius: 999px;
+    background: var(--card, #fff);
+    font-size: 12px;
+    color: var(--text, #0f172a);
+    cursor: pointer;
+}
+
+.sp-part:hover,
+.sp-part.is-on {
+    border-color: #2563eb;
+    background: rgba(37, 99, 235, .08);
+}
+
+.sp-part em {
+    font-style: normal;
+    font-weight: 700;
+    color: #d97706;
+}
+
+/* small % on the left nav */
+.sp-nav-pct {
+    margin-left: auto;
+    padding: 1px 7px;
+    border-radius: 999px;
+    background: rgba(217, 119, 6, .12);
+    color: #b45309;
+    font-size: 11px;
+    font-weight: 700;
+}
+
+.st-nav-item .sp-nav-pct+.st-badge {
+    margin-left: 6px;
+}
+
+[data-theme="dark"] .sp-card {
+    background: rgba(59, 130, 246, .08);
+    border-color: rgba(96, 165, 250, .25);
+}
+
+[data-theme="dark"] .sp-ring b {
+    background: #0f172a;
+    color: #93c5fd;
+}
+
+[data-theme="dark"] .sp-head b,
+[data-theme="dark"] .sp-part {
+    color: #e2e8f0;
+}
+
+[data-theme="dark"] .sp-part {
+    background: rgba(15, 23, 42, .6);
+    border-color: rgba(96, 165, 250, .3);
+}
+
+[data-theme="dark"] .sp-nav-pct {
+    background: rgba(251, 191, 36, .15);
+    color: #fbbf24;
+}
+
+@media (max-width: 640px) {
+    .sp-card {
+        align-items: flex-start;
+        padding: 12px 14px;
+    }
+
+    .sp-ring {
+        width: 48px;
+        height: 48px;
+    }
+
+    .sp-ring b {
+        width: 38px;
+        height: 38px;
+        font-size: 12px;
+    }
+}
