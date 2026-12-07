@@ -412,11 +412,11 @@ export default function IncomeTaxSummary({ embedded = false, userIds = "", from:
     const patchField = (key, patch) => setSt((s) => ({ ...s, [key]: { ...s[key], ...patch } }));
 
     /* ---------- popups ---------- */
-    const openDocs = async (type, refs, title) => {
+    const openDocs = async (type, refs, title, code = "") => {
         if (!refs) return;
         setDocs({ title, rows: null });
         try {
-            const rows = await apiFetch(`/reports/income-tax-summary/docs?${new URLSearchParams({ type, refs, branch: used.branch, ...scope })}`);
+            const rows = await apiFetch(`/reports/income-tax-summary/docs?${new URLSearchParams({ type, refs, code, branch: used.branch, ...scope })}`);
             setDocs({ title, rows });
         } catch (e) {
             setDocs({ title, rows: [], error: e.message || "Couldn't load the documents." });
@@ -566,7 +566,7 @@ export default function IncomeTaxSummary({ embedded = false, userIds = "", from:
             {months.map((m) => (
                 <td key={m} className="ta-right mono">
                     {r.values?.[m] && r.refs?.[m] ? (
-                        <button type="button" className="vs-link" onClick={() => openDocs(r.type, r.refs[m], `${r.label} · ${monLabel(m)}`)}>{n2(r.values[m])}</button>
+                        <button type="button" className="vs-link" onClick={() => openDocs(r.type, r.refs[m], `${r.label} · ${monLabel(m)}`, r.code || "")}>{n2(r.values[m])}</button>
                     ) : n2(r.values?.[m])}
                 </td>
             ))}
@@ -611,14 +611,13 @@ export default function IncomeTaxSummary({ embedded = false, userIds = "", from:
     );
 
     // cost of Stock Items sold (read only, amounts open their sales invoices)
-    // cost of Stock Items sold (read only, amounts open their sales invoices) – shown without ( ), the "Less:" label says it's subtracted
     const costRow = (r) => (
         <tr key={r.uid}>
             <td className="its-label"><i>Less: {r.label}</i></td>
             {months.map((m) => (
                 <td key={m} className="ta-right mono">
                     {r.values?.[m] && r.refs?.[m] ? (
-                        <button type="button" className="vs-link" onClick={() => openDocs(r.type, r.refs[m], `${r.label} · ${monLabel(m)}`)}>{n2(r.values[m])}</button>
+                        <button type="button" className="vs-link" onClick={() => openDocs(r.type, r.refs[m], `${r.label} · ${monLabel(m)}`, r.code || "")}>{n2(r.values[m])}</button>
                     ) : n2(r.values?.[m])}
                 </td>
             ))}
