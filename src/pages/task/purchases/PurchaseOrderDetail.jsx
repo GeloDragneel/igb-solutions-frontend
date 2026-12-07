@@ -1096,7 +1096,7 @@ function InvoiceForm({ lookups, setLookups, data, onReload }) {
                             >
                                 <Icon name="plus" size={16} /> Add New Purchase Order
                             </button>
-                            <button className="btn btn-primary" disabled={locked || saving} onClick={save}>{saving ? "SAVING…" : "SAVE"}</button>
+                            <button className="btn btn-primary" disabled={saving} onClick={save}>{saving ? "SAVING…" : "SAVE"}</button>
                         </>
                     )}
                 </div>
