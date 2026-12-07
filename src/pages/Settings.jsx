@@ -543,6 +543,7 @@ export default function Settings() {
 
     const saveAccount = async () => {
         if (!acct.trade_name.trim()) { setAcctTab("info"); setAcctError("Enter the trade name."); return; }
+        if (!acct.nob_id) { setAcctTab("info"); setAcctError("Choose the nature of business."); return; }
         if (!acct.branch_type) { setAcctTab("info"); setAcctError("Choose the branch type."); return; }
         if (!acct.branch_code.trim()) { setAcctTab("info"); setAcctError("Enter the branch code."); return; }
         const lg = loginBody();
@@ -1232,7 +1233,7 @@ export default function Settings() {
                     }
                 >
                     <div className="st-tabs" role="tablist">
-                        {[["info", "Information"], ["address", "Address & contact"], /* ["login", "Login"], – hidden */["coa", "Charts of account"]].map(([k, l]) => (
+                        {[["info", "Information"], ["address", "Address & contact"], /* ["login", "Login"], – hidden */ /* ["coa", "Charts of account"] – hidden: the chart is inserted automatically */].map(([k, l]) => (
                             <button key={k} type="button" role="tab" aria-selected={acctTab === k} data-tour={`tab-${k}`}
                                 className={`st-tab ${acctTab === k ? "is-active" : ""}`} onClick={() => setAcctTab(k)}>{l}</button>
                         ))}
@@ -1245,7 +1246,7 @@ export default function Settings() {
                                 <input className="input" value={acct.trade_name} onChange={(e) => setA({ trade_name: e.target.value })} />
                             </label>
                             <div className="field st-span2">
-                                <span className="field-label">Nature of business</span>
+                                <span className="field-label">Nature of business <b className="st-req">*</b></span>
                                 <SearchSelect value={acct.nob_id} options={opts(L.nature)} onChange={(v) => setA({ nob_id: v })} aria-label="Nature of business" />
                             </div>
                             <div className="field">
