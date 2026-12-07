@@ -611,18 +611,19 @@ export default function IncomeTaxSummary({ embedded = false, userIds = "", from:
     );
 
     // cost of Stock Items sold (read only, amounts open their sales invoices)
+    // cost of Stock Items sold (read only, amounts open their sales invoices) – shown without ( ), the "Less:" label says it's subtracted
     const costRow = (r) => (
         <tr key={r.uid}>
             <td className="its-label"><i>Less: {r.label}</i></td>
             {months.map((m) => (
                 <td key={m} className="ta-right mono">
                     {r.values?.[m] && r.refs?.[m] ? (
-                        <button type="button" className="vs-link" onClick={() => openDocs(r.type, r.refs[m], `${r.label} · ${monLabel(m)}`)}>({n2(r.values[m])})</button>
-                    ) : r.values?.[m] ? `(${n2(r.values[m])})` : n2(0)}
+                        <button type="button" className="vs-link" onClick={() => openDocs(r.type, r.refs[m], `${r.label} · ${monLabel(m)}`)}>{n2(r.values[m])}</button>
+                    ) : n2(r.values?.[m])}
                 </td>
             ))}
-            <td className="ta-right mono">({n2(r.total)})</td>
-            <td className="ta-right mono strong">({n2(r.total)})</td>
+            <td className="ta-right mono">{n2(r.total)}</td>
+            <td className="ta-right mono strong">{n2(r.total)}</td>
         </tr>
     );
 

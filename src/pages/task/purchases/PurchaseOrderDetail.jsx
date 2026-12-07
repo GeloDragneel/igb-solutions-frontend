@@ -1212,7 +1212,7 @@ function InvoiceForm({ lookups, setLookups, data, onReload }) {
                             description: data.description,
                             price: first?.price || 0,
                             unit_type_id: first?.unit_type_id || null,
-                            gl_sales_account: data.gl_cost_of_sales_account || data.gl_sales_account || "", // purchase / expense account
+                            gl_sales_account: data.gl_inventory_account || data.gl_cost_of_sales_account || data.gl_sales_account || "", // purchase account = the item's Inventory account
                             tax_type: data.tax_type,
                         };
                         setLookups((lk) => ({ ...lk, items: [...lk.items, item] }));

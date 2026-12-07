@@ -3,7 +3,7 @@ import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import SearchSelect from "../components/SearchSelect";
 import ConfirmDialog from "../components/ConfirmDialog";
 import Modal from "../components/Modal";
-import { apiFetch } from "../context/AuthContext";
+import { apiFetch, apiForm } from "../context/AuthContext";
 import { IdFile, DocViewer, shrinkImage, MAX_UPLOAD, scanFile } from "./SettingsDocs";
 import "./ValidIdsPanel.css";
 

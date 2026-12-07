@@ -12,7 +12,7 @@ import "./PurchaseDetail.css";
 import Modal, { Field } from "../../../components/Modal";
 import Badge from "../../../components/Badge";
 import SearchSelect from "../../../components/SearchSelect";
-import { apiFetch as rawFetch, apiBlob, apiUpload as rawUpload, useAuth } from "../../../context/AuthContext";
+import { apiFetch as rawFetch, apiBlob, apiForm as rawForm, apiUpload as rawUpload, useAuth } from "../../../context/AuthContext";
 import { clearTableCache } from "../../../components/useServerTable";
 import { usePeriod } from "../../../context/PeriodContext";
 import { auditTone } from "../Purchases";
@@ -77,6 +77,7 @@ const apiFetch = (url, opts) => {
     const method = String(opts?.method || "GET").toUpperCase();
     return method === "GET" ? rawFetch(url, opts) : changed(rawFetch(url, opts));
 };
+const apiForm = (...a) => changed(rawForm(...a));
 const apiUpload = (...a) => changed(rawUpload(...a));
 
 const CURRENCY_OPTS = ["PHP", "USD", "EUR", "JPY"].map((c) => ({ value: c, label: c }));
@@ -405,8 +406,7 @@ function InvoiceForm({ lookups, setLookups, data, onReload }) {
     const [showTicket, setShowTicket] = useState(false);
     const [pendingFile, setPendingFile] = useState(null);
     const [review, setReview] = useState(null);
-    const [confirmVoid, setConfirmVoid] = useState(false);
-    const [voiding, setVoiding] = useState(false);
+    const [ticket, setTicket] = useState(null);
     const [payOpen, setPayOpen] = useState(false);
     const [reasonFor, setReasonFor] = useState(null);
     const [confirmPost, setConfirmPost] = useState(false);
@@ -752,20 +752,16 @@ function InvoiceForm({ lookups, setLookups, data, onReload }) {
         }
     };
 
-    // VOID a saved purchase directly (POST /purchases/{id}/void) – no ticket / admin approval
-    const voidInvoice = async () => {
-        setVoiding(true);
-        try {
-            const r = await apiFetch(`/purchases/${f.id}/void`, { method: "POST" });
-            notify(r?.message || `${f.invoiceNo} voided`);
-            setConfirmVoid(false);
-            onReload();
-        } catch (e) {
-            notify(e.message || "Couldn't void the purchase.", "error");
-            setConfirmVoid(false);
-        } finally {
-            setVoiding(false);
-        }
+    const submitTicket = async (remarks) => {
+        const form = new FormData();
+        form.append("data", JSON.stringify({ ...ticket, ticket_remarks: remarks }));
+        if (pendingFile) form.append("attachment", pendingFile);
+
+        const res = await apiForm(`/purchases/${f.id}/ticket`, form);
+        notify(`${res.message} (${res.ticket_no}) – waiting for admin approval`);
+        setTicket(null);
+        setPendingFile(null);
+        onReload();
     };
 
     // FOR PAYMENT (scan): same review + save, but listed under For Payment
@@ -1149,7 +1145,8 @@ function InvoiceForm({ lookups, setLookups, data, onReload }) {
                             )}
                             {!isBilling && (
                                 <>
-                                    <button className="btn btn-warning" disabled={!saved || locked || !!pendingTicket || voiding} onClick={() => setConfirmVoid(true)}>{voiding ? "VOIDING…" : "VOID"}</button>
+                                    <button className="btn btn-warning" disabled={!saved || locked || !!pendingTicket} onClick={() => setTicket({ ...buildBody(), action: "VOID" })}>VOID</button>
+                                    <button className="btn btn-danger" disabled={!saved || locked || !!pendingTicket} onClick={() => setTicket({ ...buildBody(), action: "CANCEL" })}>CANCEL</button>
                                     {isPayable && (
                                         <button
                                             className="btn btn-info"
@@ -1284,7 +1281,7 @@ function InvoiceForm({ lookups, setLookups, data, onReload }) {
                             description: data.description,
                             price: first?.price || 0,
                             unit_type_id: first?.unit_type_id || null,
-                            gl_sales_account: data.gl_cost_of_sales_account || data.gl_sales_account || "", // purchase / expense account
+                            gl_sales_account: data.gl_inventory_account || data.gl_cost_of_sales_account || data.gl_sales_account || "", // purchase account = the item's Inventory account
                             tax_type: data.tax_type,
                         };
                         setLookups((lk) => ({ ...lk, items: [...lk.items, item] }));
@@ -1336,15 +1333,7 @@ function InvoiceForm({ lookups, setLookups, data, onReload }) {
                     onDone={(...a) => { clearPurchaseLists(); return onReload(...a); }}
                 />
             )}
-            {confirmVoid && (
-                <ConfirmDialog
-                    title={`Void ${f.invoiceNo}?`}
-                    message="The purchase will be voided right away and can't be edited after this."
-                    confirmLabel={voiding ? "Voiding…" : "Void"}
-                    onCancel={() => !voiding && setConfirmVoid(false)}
-                    onConfirm={voidInvoice}
-                />
-            )}
+            {ticket && <TicketModal action={ticket.action} onClose={() => setTicket(null)} onSubmit={submitTicket} />}
             {reasonFor && (
                 <ReasonModal
                     title={reasonFor === "invalid" ? "Reason – Invalid" : "Reason – Partial Invalid"}
@@ -2024,6 +2013,46 @@ function FragmentRow({ label, dr, cr, className = "" }) {
             <span className={`ta-right mono ${className}`}>{dr}</span>
             <span className={`ta-right mono ${className}`}>{cr}</span>
         </>
+    );
+}
+
+/* =========================================================
+   Request Ticket (EDIT / VOID / CANCEL)
+   ========================================================= */
+function TicketModal({ action = "EDIT", onClose, onSubmit }) {
+    const [remarks, setRemarks] = useState("");
+    const [error, setError] = useState("");
+    const [saving, setSaving] = useState(false);
+
+    const submit = async () => {
+        if (!remarks.trim()) return setError("Remarks / Reason is required.");
+        setSaving(true);
+        try {
+            await onSubmit(remarks.trim());
+        } catch (e) {
+            setError(e.message || "Couldn't submit the ticket.");
+            setSaving(false);
+        }
+    };
+
+    return (
+        <Modal
+            title={`Request Ticket – ${action}`}
+            onClose={onClose}
+            size="sm"
+            footer={
+                <>
+                    <button className="btn" onClick={onClose} disabled={saving}>Close</button>
+                    <button className="btn btn-primary" onClick={submit} disabled={saving}>{saving ? "Submitting…" : "Submit"}</button>
+                </>
+            }
+        >
+            {error && <div className="alert-error" role="alert">{error}</div>}
+            <Field label="Remarks / Reason">
+                <textarea className="input" rows={4} maxLength={1000} value={remarks} onChange={(e) => setRemarks(e.target.value)} autoFocus />
+            </Field>
+            <p className="ticket-note">For admin approval</p>
+        </Modal>
     );
 }
 
