@@ -1,0 +1,51 @@
+/* Home → ⟳ Refresh (next to "+ New" in the hero) */
+.hd-refresh {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    height: 36px;
+    padding: 0 16px;
+    border: 1px solid rgba(255, 255, 255, .55);
+    border-radius: 10px;
+    background: rgba(255, 255, 255, .16);
+    color: #fff;
+    font: inherit;
+    font-size: 14px;
+    font-weight: 600;
+    cursor: pointer;
+    backdrop-filter: blur(4px);
+    transition: background .15s, transform .15s;
+}
+
+.hd-refresh:hover:not(:disabled) {
+    background: rgba(255, 255, 255, .26);
+    transform: translateY(-1px);
+}
+
+.hd-refresh:disabled {
+    opacity: .75;
+    cursor: progress;
+}
+
+.hd-hero-actions {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+}
+
+.hd-spin {
+    animation: hd-spin .8s linear infinite;
+}
+
+@keyframes hd-spin {
+    to {
+        transform: rotate(360deg);
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .hd-spin {
+        animation: none;
+    }
+}

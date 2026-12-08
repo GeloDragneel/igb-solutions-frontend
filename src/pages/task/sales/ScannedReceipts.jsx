@@ -8,8 +8,9 @@ import Modal from "../../../components/Modal";
 import Icon from "../../../components/Icons";
 import { useToast } from "../../../components/Toast";
 import { SALES_TABS } from "../../../components/routesMeta";
-import { useAuth, apiFetch, apiBlob } from "../../../context/AuthContext";
+import { useAuth, apiFetch, apiBlob, apiForm } from "../../../context/AuthContext";
 import Copyable from "../../../components/CopyCell";
+import "./ReaderResult.css";
 
 const TABLE_HEIGHT = "calc(100vh - 375px)";
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -63,6 +64,7 @@ export default function ScannedReceipts() {
     const setStatus = (v) => { keep("status", v); setStatusState(v); };
     const [preview, setPreview] = useState(null);
     const [scanningId, setScanningId] = useState(null);
+    const [readResult, setReadResult] = useState(null);   // { row, data } – IGB Receipt Reader output (test popup)
 
     // backend paging: only this page's rows come from the server (search + status filter there too)
     const list = useServerTable({
@@ -76,24 +78,77 @@ export default function ScannedReceipts() {
     const { rows, loading, loadedOnce, error, refresh } = list;   // Refresh = clear the cache + load again
 
     // read the newest pending receipts ahead (one at a time, max 5); the server keeps the result
-    useEffect(() => {
-        let stop = false;
-        const todo = rows.filter((r) => !r.reference_no && Number(r.trans_status) === 0 && !preRead.has(r.id)).slice(0, 5);
-        (async () => {
-            for (const r of todo) {
-                if (stop) return;
-                try { await readScan(r.id); } catch { /* clicked Scan will show the error */ }
-            }
-        })();
-        return () => { stop = true; };
-    }, [rows]);
+    // – off for now: Scan uses the IGB Receipt Reader (test popup), not this read
+    // useEffect(() => {
+    //     let stop = false;
+    //     const todo = rows.filter((r) => !r.reference_no && Number(r.trans_status) === 0 && !preRead.has(r.id)).slice(0, 5);
+    //     (async () => {
+    //         for (const r of todo) {
+    //             if (stop) return;
+    //             try { await readScan(r.id); } catch { /* clicked Scan will show the error */ }
+    //         }
+    //     })();
+    //     return () => { stop = true; };
+    // }, [rows]);
 
 
     const openInvoice = (invoiceNo) =>
         navigate(`/task/sales/${encodeURIComponent(invoiceNo)}`, { state: { from: location.pathname, fromScan: true } });
 
-    // Scan: read the receipt, then open a new invoice filled with what was found
+    // Scan: the file → IGB Receipt Reader (/receipt-reader/read, for = sales) → a new invoice filled with what was read
     const scan = async (r) => {
+        if (r.reference_no) return openInvoice(r.reference_no);
+        setScanningId(r.id);
+        try {
+            const blob = await apiBlob(`/sales/scanned/${r.id}/file`);
+            const form = new FormData();
+            form.append("file", blob, r.filename || "receipt.jpg");
+            form.append("for", "sales");
+            const data = await apiForm("/receipt-reader/read", form);
+            const fv = (k) => data?.fields?.[k]?.value ?? null;
+            // the receipt date only when the reader is sure and it makes sense (not in the future, not over 2 years old);
+            // not found / not readable (handwritten) → the invoice uses today
+            const okDate = (() => {
+                const d = data?.fields?.date;
+                if (!d?.value || d.derived || (d.confidence ?? 0) < 0.8) return null;
+                const t = new Date(`${d.value}T00:00:00`);
+                if (Number.isNaN(t.getTime())) return null;
+                const now = new Date();
+                const oldest = new Date(now.getFullYear() - 2, now.getMonth(), now.getDate());
+                return t <= now && t >= oldest ? d.value : null;
+            })();
+            navigate("/task/sales/new", {
+                state: {
+                    from: location.pathname,
+                    scan: {
+                        scan_id: r.id,
+                        filename: r.filename,
+                        document_no: fv("doc_no") || "",
+                        document_type_id: data?.document_type?.id || null,   // "SERVICE INVOICE" → m_document_type
+                        customer_id: data?.customer?.id || null,         // the buyer ("Sold to") = your customer
+                        customers: data?.customer?.candidates || [],
+                        default_item_id: data?.default_item_id || null,
+                        reader: {
+                            date: okDate,                                     // null → today
+                            total: fv("total"),
+                            items: data?.items || [],
+                            vatable_sales: fv("vatable_sales"),
+                            vat_amount: fv("vat_amount"),
+                            needs_review: !!data?.needs_review,
+                        },
+                    },
+                },
+            });
+        } catch (e) {
+            notify(e.message || "Scanning failed.", "error");
+        } finally {
+            setScanningId(null);
+        }
+    };
+
+    // old Scan: read the receipt, then open a new invoice filled with what was found (back on when the reader is connected to the invoice)
+    // eslint-disable-next-line no-unused-vars
+    const scanToInvoice = async (r) => {
         if (r.reference_no) return openInvoice(r.reference_no);
         setScanningId(r.id);
         try {
@@ -118,7 +173,7 @@ export default function ScannedReceipts() {
                     <button
                         type="button"
                         className="ticket-icon open-icon tip-right"
-                        onClick={() => scan(r)}
+                        onClick={() => openInvoice(r.reference_no)}
                         data-tip={`Open ${r.reference_no}`}
                         aria-label={`Open invoice ${r.reference_no}`}
                     >
@@ -222,7 +277,135 @@ export default function ScannedReceipts() {
                 />
             </div>
             {preview && <ScanPreview row={preview} onClose={() => setPreview(null)} />}
+            {/* reader popup (test) – off: Scan opens the invoice filled in
+            {readResult && <ReaderResult row={readResult.row} data={readResult.data} blob={readResult.blob} onClose={() => setReadResult(null)} />} */}
         </>
+    );
+}
+
+/* ---------- IGB Receipt Reader result (test): summary + the full JSON ---------- */
+const FIELD_LABELS = [
+    ["vendor_name", "Vendor"], ["vendor_operator", "Operated by"], ["vendor_address", "Address"], ["vendor_tin", "Vendor TIN"],
+    ["is_vat_registered", "VAT registered"], ["doc_type", "Document type"], ["doc_no", "Document no."], ["date", "Date"],
+    ["buyer_name", "Sold to"], ["buyer_tin", "Buyer TIN"],
+    ["vatable_sales", "VATable sales"], ["vat_amount", "VAT (12%)"], ["vat_exempt", "VAT-exempt"], ["zero_rated", "Zero-rated"],
+    ["discount", "Discount"], ["total", "Total"], ["cash", "Cash"], ["change", "Change"],
+];
+const MONEY_KEYS = new Set(["vatable_sales", "vat_amount", "vat_exempt", "zero_rated", "discount", "total", "cash", "change"]);
+const fmtVal = (k, v) => (v === true ? "Yes" : v === false ? "No" : MONEY_KEYS.has(k) && typeof v === "number"
+    ? v.toLocaleString("en-PH", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : String(v));
+const confTone = (c) => (c >= 0.8 ? "is-good" : c >= 0.6 ? "is-ok" : "is-low");
+
+// the server may send a file without its type → tell image / PDF by the file name
+const kindOf = (blob, name) => {
+    const t = blob?.type || "";
+    const ext = String(name || "").toLowerCase().split(".").pop();
+    if (t.startsWith("image/") || ["jpg", "jpeg", "png", "webp", "gif", "bmp", "tif", "tiff", "heic"].includes(ext)) return "image";
+    if (t === "application/pdf" || ext === "pdf") return "pdf";
+    return "";
+};
+
+function ReaderResult({ row, data, blob, onClose }) {
+    const notify = useToast();
+    const [tab, setTab] = useState("summary");
+    const [file, setFile] = useState(null);   // { url, kind: image | pdf }
+    const json = useMemo(() => JSON.stringify(data, null, 2), [data]);
+    const f = data?.fields || {};
+
+    // the same file that was read (no second download)
+    useEffect(() => {
+        const kind = kindOf(blob, row.filename);
+        if (!blob || !kind) return undefined;
+        // a PDF / image without a type → give it one, so the browser shows it
+        const typed = blob.type ? blob : new Blob([blob], { type: kind === "pdf" ? "application/pdf" : "image/jpeg" });
+        const url = URL.createObjectURL(typed);
+        setFile({ url, kind });
+        return () => URL.revokeObjectURL(url);
+    }, [blob, row.filename]);
+
+    const copy = async () => {
+        try { await navigator.clipboard.writeText(json); notify("JSON copied."); } catch { notify("Couldn't copy.", "error"); }
+    };
+
+    return (
+        <Modal title={`Receipt reader · ${row.filename}`} onClose={onClose} size="lg"
+            footer={<>
+                <button className="btn" onClick={copy}>Copy JSON</button>
+                <button className="btn btn-primary" onClick={onClose}>Close</button>
+            </>}>
+            <div className="rr-top">
+                <span className={`rr-pill ${data?.needs_review ? "is-low" : "is-good"}`}>{data?.needs_review ? "Needs review" : "Looks right"}</span>
+                <span className="rr-meta">{data?.engine} · {data?.seconds}s · {data?.pages} page{data?.pages === 1 ? "" : "s"}</span>
+                {data?.vendor?.id ? <span className="rr-meta">Vendor matched by {data.vendor.by}: <b>{data.vendor.name}</b></span>
+                    : <span className="rr-meta">No vendor match{data?.vendor?.candidates?.length ? ` (${data.vendor.candidates.length} possible)` : ""}</span>}
+                {data?.duplicates?.length > 0 && <span className="rr-pill is-low">Possible duplicate: {data.duplicates.map((d) => d.invoice_no).join(", ")}</span>}
+                <div className="rr-tabs" role="tablist">
+                    {[["summary", "Summary"], ["json", "JSON"], ["text", "Text read"]].map(([k, l]) => (
+                        <button key={k} type="button" role="tab" aria-selected={tab === k} className={tab === k ? "is-on" : ""} onClick={() => setTab(k)}>{l}</button>
+                    ))}
+                </div>
+            </div>
+
+            <div className={`rr-body ${file ? "has-img" : ""}`}>
+                {file && (
+                    <div className={`rr-img ${file.kind === "pdf" ? "is-pdf" : ""}`}>
+                        {file.kind === "pdf"
+                            ? <iframe src={file.url} title={row.filename} />
+                            : <a href={file.url} target="_blank" rel="noopener noreferrer" title="Open full size"><img src={file.url} alt={row.filename} /></a>}
+                    </div>
+                )}
+                <div className="rr-main">
+                    {tab === "summary" && (
+                        <>
+                            <table className="rr-table">
+                                <tbody>
+                                    {FIELD_LABELS.filter(([k]) => f[k]).map(([k, l]) => (
+                                        <tr key={k}>
+                                            <th>{l}</th>
+                                            <td className={MONEY_KEYS.has(k) ? "ta-right mono" : ""}>{fmtVal(k, f[k].value)}{f[k].derived && <small className="rr-derived"> worked out</small>}</td>
+                                            <td className="rr-conf"><span className={`rr-dot ${confTone(f[k].confidence)}`} />{Math.round(f[k].confidence * 100)}%</td>
+                                        </tr>
+                                    ))}
+                                    {data?.missing?.map((k) => (
+                                        <tr key={`m-${k}`}><th>{FIELD_LABELS.find(([x]) => x === k)?.[1] || k}</th><td className="rr-missing">not found</td><td /></tr>
+                                    ))}
+                                </tbody>
+                            </table>
+
+                            <h4 className="rr-h">Items ({data?.items?.length || 0})</h4>
+                            {data?.items?.length ? (
+                                <table className="rr-table rr-items">
+                                    <thead><tr><th>Description</th><th className="ta-right">Qty</th><th className="ta-right">Price</th><th className="ta-right">Amount</th><th>VAT</th><th>Account</th><th /></tr></thead>
+                                    <tbody>
+                                        {data.items.map((it, i) => (
+                                            <tr key={i}>
+                                                <td>{it.description}</td>
+                                                <td className="ta-right mono">{it.qty}</td>
+                                                <td className="ta-right mono">{fmtVal("total", it.unit_price)}</td>
+                                                <td className="ta-right mono">{fmtVal("total", it.amount)}</td>
+                                                <td>{it.vat_type || "—"}</td>
+                                                <td className="mono">{it.account_code || "—"}{it.learned && <small className="rr-derived"> learned</small>}</td>
+                                                <td className="rr-conf"><span className={`rr-dot ${confTone(it.confidence)}`} />{Math.round(it.confidence * 100)}%</td>
+                                            </tr>
+                                        ))}
+                                    </tbody>
+                                </table>
+                            ) : <p className="muted">No item lines found.</p>}
+
+                            <h4 className="rr-h">Checks</h4>
+                            <ul className="rr-checks">
+                                {(data?.checks || []).map((c) => (
+                                    <li key={c.name} className={c.ok ? "is-ok" : "is-bad"}><span aria-hidden="true">{c.ok ? "✓" : "✗"}</span>{c.message}</li>
+                                ))}
+                                {!data?.checks?.length && <li className="muted">No checks could run.</li>}
+                            </ul>
+                        </>
+                    )}
+                    {tab === "json" && <pre className="rr-pre">{json}</pre>}
+                    {tab === "text" && <pre className="rr-pre">{data?.text || ""}</pre>}
+                </div>
+            </div>
+        </Modal>
     );
 }
 

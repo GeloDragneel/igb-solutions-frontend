@@ -9,6 +9,36 @@ import { calc as itsCalc, fromApi as itsFromApi } from "./bir/IncomeTaxSummary";
 import "./HomePayables.css";
 import "./HomeDetail.css";
 import "./HomeCalendar.css";
+import "./HomeRefresh.css";
+
+/* ---------- cache of every Home API call (memory + this browser tab), per login + client account ----------
+   kept until ⟳ Refresh (it clears this login's cache and loads everything again) */
+const CACHE_KEY = "home-cache";
+const memCache = new Map();          // "scope|path" → data
+const inFlight = new Map();          // "scope|path" → Promise (two parts asking at once → one request)
+let cacheScope = "guest";
+try {
+    const saved = JSON.parse(sessionStorage.getItem(CACHE_KEY) || "{}");
+    Object.entries(saved).forEach(([k, v]) => memCache.set(k, v));
+} catch { /* blocked / broken → start empty */ }
+const saveCache = () => {
+    try { sessionStorage.setItem(CACHE_KEY, JSON.stringify(Object.fromEntries(memCache))); } catch { /* full → memory only */ }
+};
+const cget = (path) => {
+    const key = `${cacheScope}|${path}`;
+    if (memCache.has(key)) return Promise.resolve(memCache.get(key));
+    if (inFlight.has(key)) return inFlight.get(key);
+    const p = apiFetch(path)
+        .then((d) => { memCache.set(key, d); saveCache(); return d; })
+        .finally(() => inFlight.delete(key));
+    inFlight.set(key, p);
+    return p;
+};
+const clearHomeCache = (scope) => {
+    [...memCache.keys()].filter((k) => k.startsWith(`${scope}|`)).forEach((k) => memCache.delete(k));
+    [...inFlight.keys()].filter((k) => k.startsWith(`${scope}|`)).forEach((k) => inFlight.delete(k));
+    saveCache();
+};
 
 /* =========================================================
    BIR filing calendar (Philippines) – the dates of the RETURN DEADLINE schedule, exactly as written
@@ -280,6 +310,16 @@ function Ring({ a, b }) {
 export default function Home() {
     const { user } = useAuth();
     const { from, to } = usePeriod();
+    cacheScope = `${user?.id ?? "guest"}:${user?.caid ?? ""}`;
+    // ⟳ Refresh: clear this login's cache → every part loads again (rev is in each loader's deps)
+    const [rev, setRev] = useState(0);
+    const [refreshing, setRefreshing] = useState(false);
+    const refresh = () => {
+        clearHomeCache(cacheScope);
+        setData(null);
+        setRefreshing(true);
+        setRev((n) => n + 1);
+    };
     const [data, setData] = useState(null);
     const [error, setError] = useState("");
     const [vat, setVat] = useState(() => readPref("home.vat", true));
@@ -289,9 +329,9 @@ export default function Home() {
     useEffect(() => {
         let alive = true;
         setCompliance(null);
-        apiFetch("/my-compliance").then((r) => alive && setCompliance((r?.forms || []).map(code).filter(Boolean))).catch(() => alive && setCompliance([]));
+        cget("/my-compliance").then((r) => alive && setCompliance((r?.forms || []).map(code).filter(Boolean))).catch(() => alive && setCompliance([]));
         return () => { alive = false; };
-    }, [user?.id, user?.caid]);
+    }, [user?.id, user?.caid, rev]);
     const forms = useMemo(() => (compliance?.length ? new Set(compliance) : null), [compliance]);
     const [pay, setPay] = useState(null);            // /bir/payables
     const [incomeTax, setIncomeTax] = useState();    // undefined = loading · null = not available · number
@@ -301,11 +341,12 @@ export default function Home() {
     useEffect(() => {
         let alive = true;
         setError("");
-        apiFetch(`/dashboard?from=${fromMonth}&to=${toMonth}`)
+        cget(`/dashboard?from=${fromMonth}&to=${toMonth}`)
             .then((d) => alive && setData(d))
-            .catch((e) => alive && setError(e.message || "Couldn't load the dashboard."));
+            .catch((e) => alive && setError(e.message || "Couldn't load the dashboard."))
+            .finally(() => alive && setRefreshing(false));
         return () => { alive = false; };
-    }, [fromMonth, toMonth, user?.id, user?.caid]);
+    }, [fromMonth, toMonth, user?.id, user?.caid, rev]);
 
     // tax payables: returns filed + books; income tax = the same math as BIR & Tax → Income Tax Summary
     useEffect(() => {
@@ -313,9 +354,9 @@ export default function Home() {
         setPay(null);
         setIncomeTax(undefined);
         const q = `from=${fromMonth}&to=${toMonth}`;
-        apiFetch(`/bir/payables?${q}`).then((d) => alive && setPay(d)).catch(() => alive && setPay(false));
+        cget(`/bir/payables?${q}`).then((d) => alive && setPay(d)).catch(() => alive && setPay(false));
         return () => { alive = false; };
-    }, [fromMonth, toMonth, user?.id, user?.caid]);
+    }, [fromMonth, toMonth, user?.id, user?.caid, rev]);
 
     /* ---------- tax tiles = the LATEST period only (the return that is due now), not the whole range ----------
        VAT            last finished quarter     (2550Q)
@@ -346,16 +387,16 @@ export default function Home() {
     useEffect(() => {
         let alive = true;
         setPayQ(null); setPayM(null); setIncomeTax(undefined);
-        apiFetch(`/bir/payables?from=${latest.qFrom}&to=${latest.qTo}`).then((d) => alive && setPayQ(d)).catch(() => alive && setPayQ(false));
-        apiFetch(`/bir/payables?from=${latest.month}&to=${latest.month}`).then((d) => alive && setPayM(d)).catch(() => alive && setPayM(false));
+        cget(`/bir/payables?from=${latest.qFrom}&to=${latest.qTo}`).then((d) => alive && setPayQ(d)).catch(() => alive && setPayQ(false));
+        cget(`/bir/payables?from=${latest.month}&to=${latest.month}`).then((d) => alive && setPayM(d)).catch(() => alive && setPayM(false));
         // income tax of the quarter = year-to-date payable up to this quarter − year-to-date up to the previous one
-        const its = (to) => apiFetch(`/reports/income-tax-summary?from=${latest.year}-01&to=${to}&branch=all`)
+        const its = (to) => cget(`/reports/income-tax-summary?from=${latest.year}-01&to=${to}&branch=all`)
             .then((r) => itsCalc(itsFromApi(r), r.months, r.brackets, r.corporate).payable);
         Promise.all([its(latest.qTo), latest.prevTo ? its(latest.prevTo) : Promise.resolve(0)])
             .then(([now, before]) => alive && setIncomeTax(Math.round((now - before) * 100) / 100))
             .catch(() => alive && setIncomeTax(null));
         return () => { alive = false; };
-    }, [latest, user?.id, user?.caid]);
+    }, [latest, user?.id, user?.caid, rev]);
 
     const deadlines = useMemo(() => birDeadlines(new Date(), { vat, corp }, 120, forms), [vat, corp, forms]);
     const upcoming = deadlines.filter((d) => d.days >= -5).slice(0, 6);
@@ -436,6 +477,11 @@ export default function Home() {
                     <p>{data ? <>You made <b>{money(data.sales.total)}</b> in sales and spent <b>{money(costs)}</b> this period.</> : "Loading your numbers…"}</p>
                     <div className="hd-hero-actions">
                         <NewMenu />
+                        <button type="button" className="hd-refresh" onClick={refresh} disabled={refreshing}
+                            title="Load the latest numbers (clears the saved copy)" aria-label="Refresh">
+                            <Icon name="refresh" size={16} className={refreshing ? "hd-spin" : ""} />
+                            {refreshing ? "Refreshing…" : "Refresh"}
+                        </button>
                     </div>
                 </div>
                 {next && (
@@ -685,7 +731,7 @@ function DocsModal({ docs, onClose }) {
         let alive = true;
         const qs = new URLSearchParams({ from: docs.from, to: docs.to, trans_type: "posted" });
         const mods = docs.kind === "sales" ? [["sales", "Sales"]] : [["purchases", "Purchases"], ["expenses", "Expenses"]];
-        Promise.all(mods.map(([m, label]) => apiFetch(`/${m}?${qs}`).then((list) => (list || []).map((r) => ({ ...r, module: m, moduleLabel: label })))))
+        Promise.all(mods.map(([m, label]) => cget(`/${m}?${qs}`).then((list) => (list || []).map((r) => ({ ...r, module: m, moduleLabel: label })))))
             .then((all) => {
                 if (!alive) return;
                 const list = all.flat()
@@ -771,7 +817,7 @@ function TileDetail({ tile, from, to, onClose }) {
         // Sales / Purchases & expenses: per month + invoices come with /dashboard (net, Main = all branches, this period)
         if (isFlow && tile.flow) { setD({ months: tile.flow.months || [], branches: tile.flow.branches || [], rows: tile.flow.rows || [], returns: [], summary: {} }); return undefined; }
         let alive = true;
-        apiFetch(`/bir/payables/detail?${new URLSearchParams({ kind: tile.kind, from, to })}`)
+        cget(`/bir/payables/detail?${new URLSearchParams({ kind: tile.kind, from, to })}`)
             .then((r) => alive && setD(r))
             .catch((e) => alive && setError(e.message || "Couldn't load the details."));
         return () => { alive = false; };
@@ -785,7 +831,7 @@ function TileDetail({ tile, from, to, onClose }) {
         const years = [...new Set([from.slice(0, 4), to.slice(0, 4)])];
         Promise.all(years.map(async (y) => {
             const ytd = await Promise.all(Array.from({ length: 12 }, (_, i) =>
-                apiFetch(`/reports/income-tax-summary?from=${y}-01&to=${y}-${String(i + 1).padStart(2, "0")}&branch=all`)
+                cget(`/reports/income-tax-summary?from=${y}-01&to=${y}-${String(i + 1).padStart(2, "0")}&branch=all`)
                     .then((r) => itsCalc(itsFromApi(r), r.months, r.brackets, r.corporate).payable).catch(() => null)));
             return ytd.map((v, i) => [`${y}-${String(i + 1).padStart(2, "0")}`, v == null ? null : Math.round((v - (i ? ytd[i - 1] || 0 : 0)) * 100) / 100]);
         })).then((all) => alive && setItq(Object.fromEntries(all.flat())));

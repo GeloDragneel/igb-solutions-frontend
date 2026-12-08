@@ -9,7 +9,7 @@ import "./SalesDetail.css";
 import Modal, { Field } from "../../../components/Modal";
 import Badge from "../../../components/Badge";
 import SearchSelect from "../../../components/SearchSelect";
-import { apiFetch as rawFetch, apiBlob, apiUpload as rawUpload, useAuth } from "../../../context/AuthContext";
+import { apiFetch as rawFetch, apiBlob, apiForm as rawForm, apiUpload as rawUpload, useAuth } from "../../../context/AuthContext";
 import { clearTableCache } from "../../../components/useServerTable";
 import { usePeriod } from "../../../context/PeriodContext";
 import { useLookups } from "../../../context/LookupsContext";
@@ -32,6 +32,7 @@ const apiFetch = (url, opts) => {
     const method = String(opts?.method || "GET").toUpperCase();
     return method === "GET" ? rawFetch(url, opts) : changed(rawFetch(url, opts));
 };
+const apiForm = (...a) => changed(rawForm(...a));
 const apiUpload = (...a) => changed(rawUpload(...a));
 
 const CURRENCY_OPTS = ["PHP", "USD", "EUR", "JPY"].map((c) => ({ value: c, label: c }));
@@ -272,6 +273,34 @@ function InvoiceForm({ lookups, setLookups, data, onReload, isOrder = false }) {
         };
     };
     // new invoice defaults: Accounts = Cash / Cash on Hand · first line = the "sales" item (e.g. VARIOUS SALES - VT)
+    // IGB Receipt Reader (scan.reader): one line per item read on the receipt – your product when the name matches,
+    // else the default sales item; nothing read → one line with the receipt total
+    const scanLines = () => {
+        const rd = scan?.reader;
+        const base = scanLine();
+        const key = (v) => String(v || "").toUpperCase().replace(/[^A-Z0-9]+/g, " ").trim();
+        const own = (desc) => {
+            const k = key(desc);
+            if (!k) return null;
+            return lookups.items.find((i) => key(i.description) === k)
+                || lookups.items.find((i) => key(i.description).length >= 4 && (k.includes(key(i.description)) || key(i.description).includes(k)));
+        };
+        const items = Array.isArray(rd?.items) ? rd.items.filter((it) => Number(it.amount) > 0) : [];
+        if (items.length) {
+            return items.map((it) => {
+                const item = own(it.description);
+                const line = item ? (() => {
+                    const accountCode = item.gl_sales_account || "";
+                    const acc = (lookups.sales_accounts || []).find((a) => a.account_code === accountCode);
+                    return { ...blankLine(), itemId: String(item.id), unitTypeId: item.unit_type_id, accountCode, vatType: lineVatType(item, acc?.account_name) };
+                })() : base;
+                const qty = Number(it.qty) || 1;
+                return { ...line, qty, price: Number(it.unit_price) || Number(it.amount) / qty || 0 };
+            });
+        }
+        const total = Number(rd?.total) || 0;
+        return [total > 0 ? { ...base, qty: 1, price: total } : base];
+    };
     const defaultCashAccount = () => {
         const list = lookups.accounts || [];
         const name = (a) => String(a.account_name || "").trim();
@@ -336,8 +365,9 @@ function InvoiceForm({ lookups, setLookups, data, onReload, isOrder = false }) {
                 id: null,
                 invoiceNo: "",
                 documentNo: scan?.document_no || "",
-                date: today(),
-                declaredMonth: today().slice(0, 7),
+                // the receipt's date (IGB Receipt Reader), else today
+                date: scan?.reader?.date || today(),
+                declaredMonth: (scan?.reader?.date || today()).slice(0, 7),
                 // new invoice → the WALK IN customer (any spelling), unless the scan found the customer
                 customerId: scan?.customer_id
                     ? String(scan.customer_id)
@@ -347,14 +377,15 @@ function InvoiceForm({ lookups, setLookups, data, onReload, isOrder = false }) {
                 status: "NEW",
                 auditStatus: "",
                 remarks: "",
-                documentTypeId: "",
+                // the title on the receipt (IGB Receipt Reader) → Document Type
+                documentTypeId: scan?.document_type_id ? String(scan.document_type_id) : "",
                 accountCode: scan ? "12102" : defaultCashAccount(),
                 attachment: scan?.filename || "",
                 atcVtId: "", atcVtMonth: "",
                 atcItId: "", atcItMonth: "",
                 discountTypeId: "",
                 discountAmt: 0,
-                lines: [scan ? scanLine() : salesLine()],
+                lines: scan ? scanLines() : [salesLine()],
             }
     );
     const previewSrc = scanMode
@@ -371,8 +402,7 @@ function InvoiceForm({ lookups, setLookups, data, onReload, isOrder = false }) {
     const [showTicket, setShowTicket] = useState(false);
     const [pendingFile, setPendingFile] = useState(null);
     const [review, setReview] = useState(null);
-    const [confirmVoid, setConfirmVoid] = useState(false);
-    const [voiding, setVoiding] = useState(false);
+    const [ticket, setTicket] = useState(null);
     const [payOpen, setPayOpen] = useState(false);
     const [reasonFor, setReasonFor] = useState(null);
     const [confirmPost, setConfirmPost] = useState(false);
@@ -766,20 +796,16 @@ function InvoiceForm({ lookups, setLookups, data, onReload, isOrder = false }) {
         }
     };
 
-    // VOID a saved invoice directly (POST /sales/{id}/void) – no ticket / admin approval
-    const voidInvoice = async () => {
-        setVoiding(true);
-        try {
-            const r = await apiFetch(`/sales/${f.id}/void`, { method: "POST" });
-            notify(r?.message || `${f.invoiceNo} voided`);
-            setConfirmVoid(false);
-            onReload();
-        } catch (e) {
-            notify(e.message || "Couldn't void the invoice.", "error");
-            setConfirmVoid(false);
-        } finally {
-            setVoiding(false);
-        }
+    const submitTicket = async (remarks) => {
+        const form = new FormData();
+        form.append("data", JSON.stringify({ ...ticket, ticket_remarks: remarks }));
+        if (pendingFile) form.append("attachment", pendingFile);
+
+        const res = await apiForm(`/sales/${f.id}/ticket`, form);
+        notify(`${res.message} (${res.ticket_no}) – waiting for admin approval`);
+        setTicket(null);
+        setPendingFile(null);
+        onReload();
     };
 
     // FOR COLLECTION (scan): same review + save, but as a billing record
@@ -1191,7 +1217,8 @@ function InvoiceForm({ lookups, setLookups, data, onReload, isOrder = false }) {
                             )}
                             {!isBilling && (
                                 <>
-                                    <button className="btn btn-warning" disabled={!saved || locked || !!pendingTicket || voiding} onClick={() => setConfirmVoid(true)}>{voiding ? "VOIDING…" : "VOID"}</button>
+                                    <button className="btn btn-warning" disabled={!saved || locked || !!pendingTicket} onClick={() => setTicket({ ...buildBody(), action: "VOID" })}>VOID</button>
+                                    <button className="btn btn-danger" disabled={!saved || locked || !!pendingTicket} onClick={() => setTicket({ ...buildBody(), action: "CANCEL" })}>CANCEL</button>
                                     {isReceivable && (
                                         <button
                                             className="btn btn-info"
@@ -1397,15 +1424,7 @@ function InvoiceForm({ lookups, setLookups, data, onReload, isOrder = false }) {
                     onDone={(...a) => { clearSalesLists(); return onReload(...a); }}
                 />
             )}
-            {confirmVoid && (
-                <ConfirmDialog
-                    title={`Void ${f.invoiceNo}?`}
-                    message="The invoice will be voided right away and can't be edited after this."
-                    confirmLabel={voiding ? "Voiding…" : "Void"}
-                    onCancel={() => !voiding && setConfirmVoid(false)}
-                    onConfirm={voidInvoice}
-                />
-            )}
+            {ticket && <TicketModal action={ticket.action} onClose={() => setTicket(null)} onSubmit={submitTicket} />}
             {reasonFor && (
                 <ReasonModal
                     title={reasonFor === "invalid" ? "Reason – Invalid" : "Reason – Partial Invalid"}
@@ -2133,6 +2152,46 @@ function FragmentRow({ label, dr, cr, className = "" }) {
             <span className={`ta-right mono ${className}`}>{dr}</span>
             <span className={`ta-right mono ${className}`}>{cr}</span>
         </>
+    );
+}
+
+/* =========================================================
+   Request Ticket (EDIT / VOID / CANCEL)
+   ========================================================= */
+function TicketModal({ action = "EDIT", onClose, onSubmit }) {
+    const [remarks, setRemarks] = useState("");
+    const [error, setError] = useState("");
+    const [saving, setSaving] = useState(false);
+
+    const submit = async () => {
+        if (!remarks.trim()) return setError("Remarks / Reason is required.");
+        setSaving(true);
+        try {
+            await onSubmit(remarks.trim());
+        } catch (e) {
+            setError(e.message || "Couldn't submit the ticket.");
+            setSaving(false);
+        }
+    };
+
+    return (
+        <Modal
+            title={`Request Ticket – ${action}`}
+            onClose={onClose}
+            size="sm"
+            footer={
+                <>
+                    <button className="btn" onClick={onClose} disabled={saving}>Close</button>
+                    <button className="btn btn-primary" onClick={submit} disabled={saving}>{saving ? "Submitting…" : "Submit"}</button>
+                </>
+            }
+        >
+            {error && <div className="alert-error" role="alert">{error}</div>}
+            <Field label="Remarks / Reason">
+                <textarea className="input" rows={4} maxLength={1000} value={remarks} onChange={(e) => setRemarks(e.target.value)} autoFocus />
+            </Field>
+            <p className="ticket-note">For admin approval</p>
+        </Modal>
     );
 }
 
