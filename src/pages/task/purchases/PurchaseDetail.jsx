@@ -764,6 +764,24 @@ function InvoiceForm({ lookups, setLookups, data, onReload }) {
         onReload();
     };
 
+    // VOID a saved purchase directly (POST /purchases/{id}/void) – no ticket / admin approval; its stock goes back out
+    const [confirmVoid, setConfirmVoid] = useState(false);
+    const [voiding, setVoiding] = useState(false);
+    const voidInvoice = async () => {
+        setVoiding(true);
+        try {
+            const r = await apiFetch(`/purchases/${f.id}/void`, { method: "POST" });
+            notify(r?.message || `${f.invoiceNo} voided`);
+            setConfirmVoid(false);
+            onReload();
+        } catch (e) {
+            notify(e.message || "Couldn't void the invoice.", "error");
+            setConfirmVoid(false);
+        } finally {
+            setVoiding(false);
+        }
+    };
+
     // FOR PAYMENT (scan): same review + save, but listed under For Payment
     const forPayment = async () => {
         setSaveError("");
@@ -934,7 +952,7 @@ function InvoiceForm({ lookups, setLookups, data, onReload }) {
 
                                 <div className="inv-col">
                                     {/* Declared Month: hidden, follows the Invoice Date, still saved */}
-                                    <Row label="Invoice No">
+                                    <Row label="Generated No">
                                         <input className="input" readOnly value={f.invoiceNo || "(assigned when saved)"} />
                                     </Row>
                                     <Row label="Document #" required error={errors.documentNo}>
@@ -1145,8 +1163,9 @@ function InvoiceForm({ lookups, setLookups, data, onReload }) {
                             )}
                             {!isBilling && (
                                 <>
-                                    <button className="btn btn-warning" disabled={!saved || locked || !!pendingTicket} onClick={() => setTicket({ ...buildBody(), action: "VOID" })}>VOID</button>
-                                    <button className="btn btn-danger" disabled={!saved || locked || !!pendingTicket} onClick={() => setTicket({ ...buildBody(), action: "CANCEL" })}>CANCEL</button>
+                                    {/* <button className="btn btn-warning" disabled={!saved || locked || !!pendingTicket} onClick={() => setTicket({ ...buildBody(), action: "VOID" })}>VOID</button>  (old: ticket) */}
+                                    <button className="btn btn-warning" disabled={!saved || locked || voiding} onClick={() => setConfirmVoid(true)}>{voiding ? "VOIDING…" : "VOID"}</button>
+                                    {/* <button className="btn btn-danger" disabled={!saved || locked || !!pendingTicket} onClick={() => setTicket({ ...buildBody(), action: "CANCEL" })}>CANCEL</button>  (hidden) */}
                                     {isPayable && (
                                         <button
                                             className="btn btn-info"
@@ -1157,7 +1176,7 @@ function InvoiceForm({ lookups, setLookups, data, onReload }) {
                                             PAY BILL
                                         </button>
                                     )}
-                                    <button className="btn btn-info" onClick={() => window.print()}>PRINT</button>
+                                    {/* <button className="btn btn-info" onClick={() => window.print()}>PRINT</button>  (hidden) */}
                                     <button
                                         className="btn btn-primary inv-actions-left"
                                         onClick={() => navigate("/task/purchases/new", navState)}
@@ -1334,6 +1353,15 @@ function InvoiceForm({ lookups, setLookups, data, onReload }) {
                 />
             )}
             {ticket && <TicketModal action={ticket.action} onClose={() => setTicket(null)} onSubmit={submitTicket} />}
+            {confirmVoid && (
+                <ConfirmDialog
+                    title={`Void ${f.invoiceNo}?`}
+                    message="The invoice becomes VOID right away and the stock it added is taken out again. You can't undo this."
+                    confirmLabel="Void"
+                    onCancel={() => setConfirmVoid(false)}
+                    onConfirm={voidInvoice}
+                />
+            )}
             {reasonFor && (
                 <ReasonModal
                     title={reasonFor === "invalid" ? "Reason – Invalid" : "Reason – Partial Invalid"}

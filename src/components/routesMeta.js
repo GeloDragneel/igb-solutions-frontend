@@ -91,7 +91,7 @@ export const NAV = [
       { to: "/settings", label: "Settings", icon: "settings" },
       { to: "/employees", label: "Employee", icon: "users" },
       { to: "/team", label: "Team", icon: "users" },
-      // { to: "/ticket", label: "Ticket", icon: "users" },
+      { to: "/logs", label: "Logs", icon: "fileText" },
     ],
   },
   {

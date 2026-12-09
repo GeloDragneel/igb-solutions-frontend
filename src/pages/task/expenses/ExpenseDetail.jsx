@@ -920,7 +920,7 @@ function InvoiceForm({ lookups, setLookups, data, onReload }) {
 
                                 <div className="inv-col">
                                     {/* Declared Month: hidden, follows the Invoice Date, still saved */}
-                                    <Row label="Invoice No">
+                                    <Row label="Generated No">
                                         <input className="input" readOnly value={f.invoiceNo || "(assigned when saved)"} />
                                     </Row>
                                     <Row label="Document #" required error={errors.documentNo}>
@@ -1142,7 +1142,6 @@ function InvoiceForm({ lookups, setLookups, data, onReload }) {
                                             PAY BILL
                                         </button>
                                     )}
-                                    <button className="btn btn-info" onClick={() => window.print()}>PRINT</button>
                                     <button
                                         className="btn btn-primary inv-actions-left"
                                         onClick={() => navigate("/task/expenses/new", navState)}

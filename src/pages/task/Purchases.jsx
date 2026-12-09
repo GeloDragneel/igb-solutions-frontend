@@ -88,7 +88,7 @@ export default function Purchases() {
     { key: "customer_name", label: "Vendor Name", render: (r) => <Copyable text={r.customer_name}><Trunc text={r.customer_name} className="strong" max={240} /></Copyable> },
     {
       key: "invoice_no",
-      label: "Invoice No",
+      label: "Generated No",
       render: (r) => (
         <div className="inv-no-cell">
           <Copyable text={r.invoice_no}><span className="mono">{r.invoice_no}</span></Copyable>

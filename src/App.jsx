@@ -74,6 +74,7 @@ import ReportGenerator from "./pages/other/ReportGenerator";
 import Transactions from "./pages/other/Transactions";
 import InventoryReports from "./pages/other/InventoryReports";
 import Team from "./pages/Team";
+import TransactionLogs from "./pages/TransactionLogs";
 import Settings from "./pages/Settings";
 
 import ImportEngagement from "./pages/setup/ImportEngagement";
@@ -238,7 +239,8 @@ const PAGES = {
   "/other/inventory/adjustment-journal": InventoryReports,
 
   "/team": Team,
-  "/ticket": ClientTicket,                        // Admin → Ticket: tickets of the selected client only
+  "/logs": TransactionLogs,
+  "/ticket": ClientTicket, // Admin → Ticket: tickets of the selected client only
   "/employees": BranchEmployees,
   "/settings": Settings,
   "/calendar": Calendar,

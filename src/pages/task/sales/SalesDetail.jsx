@@ -717,6 +717,24 @@ function InvoiceForm({ lookups, setLookups, data, onReload, isOrder = false }) {
         }
     };
 
+    // VOID a saved invoice directly (POST /sales/{id}/status) – no ticket / admin approval; the stock comes back
+    const [confirmVoid, setConfirmVoid] = useState(false);
+    const [voiding, setVoiding] = useState(false);
+    const voidInvoice = async () => {
+        setVoiding(true);
+        try {
+            await apiFetch(`/sales/${f.id}/status`, { method: "POST", body: JSON.stringify({ status: "VOID" }) });
+            notify(`${f.invoiceNo} voided`);
+            setConfirmVoid(false);
+            onReload();
+        } catch (e) {
+            notify(e.message || "Couldn't void the invoice.", "error");
+            setConfirmVoid(false);
+        } finally {
+            setVoiding(false);
+        }
+    };
+
     /* ---------- Sales Order: edit · void · Create Invoice ---------- */
     const [orderBusy, setOrderBusy] = useState("");
     const [confirmOrderVoid, setConfirmOrderVoid] = useState(false);
@@ -987,7 +1005,7 @@ function InvoiceForm({ lookups, setLookups, data, onReload, isOrder = false }) {
                                         <input className="input" readOnly value={f.invoiceNo || "(assigned when saved)"} />
                                     </Row>
                                     {isOrder && (
-                                        <Row label="Invoice No">
+                                        <Row label="Generated No">
                                             <input className="input" readOnly value={linkedInvoice || "(not invoiced yet)"} />
                                         </Row>
                                     )}
@@ -1171,7 +1189,7 @@ function InvoiceForm({ lookups, setLookups, data, onReload, isOrder = false }) {
                                 <>
                                     <button className="btn btn-info" onClick={() => markInvalid("invalid")} disabled={saving}>INVALID</button>
                                     <button className="btn btn-info" onClick={() => markInvalid("partial_invalid")} disabled={saving}>PARTIAL INVALID</button>
-                                    <button className="btn btn-info" onClick={() => markInvalid("cancel")} disabled={saving}>CANCEL</button>
+                                    {/* <button className="btn btn-info" onClick={() => markInvalid("cancel")} disabled={saving}>CANCEL</button> */}
                                     <button className="btn btn-info" onClick={forCollection} disabled={saving}>FOR COLLECTION</button>
                                     <button className="btn btn-info" disabled title="Coming soon">RECEIVE COLLECTION</button>
                                 </>
@@ -1194,7 +1212,6 @@ function InvoiceForm({ lookups, setLookups, data, onReload, isOrder = false }) {
                             </button>
                             <button className="btn" onClick={() => navigate(backTo)}>Close</button>
                             <button className="btn btn-warning" disabled={!saved || locked || !!orderBusy} onClick={() => setConfirmOrderVoid(true)}>VOID</button>
-                            <button className="btn btn-info" onClick={() => window.print()}>PRINT</button>
                             {linkedInvoice ? (
                                 <button className="btn btn-info" onClick={() => navigate(`/task/sales/${encodeURIComponent(linkedInvoice)}`, { state: { from: `${ORDER_PATH}/${encodeURIComponent(f.invoiceNo)}` } })}>
                                     OPEN {linkedInvoice}
@@ -1217,8 +1234,9 @@ function InvoiceForm({ lookups, setLookups, data, onReload, isOrder = false }) {
                             )}
                             {!isBilling && (
                                 <>
-                                    <button className="btn btn-warning" disabled={!saved || locked || !!pendingTicket} onClick={() => setTicket({ ...buildBody(), action: "VOID" })}>VOID</button>
-                                    <button className="btn btn-danger" disabled={!saved || locked || !!pendingTicket} onClick={() => setTicket({ ...buildBody(), action: "CANCEL" })}>CANCEL</button>
+                                    {/* <button className="btn btn-warning" disabled={!saved || locked || !!pendingTicket} onClick={() => setTicket({ ...buildBody(), action: "VOID" })}>VOID</button>  (old: ticket) */}
+                                    <button className="btn btn-warning" disabled={!saved || locked || voiding} onClick={() => setConfirmVoid(true)}>{voiding ? "VOIDING…" : "VOID"}</button>
+                                    {/* <button className="btn btn-danger" disabled={!saved || locked || !!pendingTicket} onClick={() => setTicket({ ...buildBody(), action: "CANCEL" })}>CANCEL</button> */}
                                     {isReceivable && (
                                         <button
                                             className="btn btn-info"
@@ -1229,7 +1247,7 @@ function InvoiceForm({ lookups, setLookups, data, onReload, isOrder = false }) {
                                             RECEIVE MONEY
                                         </button>
                                     )}
-                                    <button className="btn btn-info" onClick={() => window.print()}>PRINT</button>
+
                                     <button
                                         className="btn btn-primary inv-actions-left"
                                         onClick={() => navigate("/task/sales/new", navState)}
@@ -1247,6 +1265,15 @@ function InvoiceForm({ lookups, setLookups, data, onReload, isOrder = false }) {
             </div>
 
             {/* ---------- dialogs ---------- */}
+            {confirmVoid && (
+                <ConfirmDialog
+                    title={`Void ${f.invoiceNo}?`}
+                    message="The invoice becomes VOID right away and its stock comes back. You can't undo this."
+                    confirmLabel="Void"
+                    onCancel={() => setConfirmVoid(false)}
+                    onConfirm={voidInvoice}
+                />
+            )}
             {confirmOrderVoid && (
                 <ConfirmDialog
                     title={`Void ${f.invoiceNo}?`}
