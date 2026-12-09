@@ -1,0 +1,107 @@
+/* Purchase Orders → Advance Payment popup */
+.poa-note {
+    margin: 0 0 14px;
+    padding: 10px 14px;
+    border-radius: 12px;
+    font-size: 13px;
+    line-height: 1.45;
+}
+
+.poa-note.is-advance {
+    background: rgba(124, 58, 237, .08);
+    border: 1px solid rgba(124, 58, 237, .22);
+    color: #4c1d95;
+}
+
+.poa-note.is-payment {
+    background: rgba(37, 99, 235, .07);
+    border: 1px solid rgba(37, 99, 235, .2);
+    color: #1e3a8a;
+}
+
+.poa-summary {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 10px;
+    margin-bottom: 16px;
+}
+
+.poa-summary>div {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 10px 14px;
+    border: 1px solid var(--border, #e2e8f0);
+    border-radius: 12px;
+}
+
+.poa-summary span {
+    font-size: 12px;
+    color: var(--muted, #64748b);
+}
+
+.poa-summary b {
+    font-size: 18px;
+    font-variant-numeric: tabular-nums;
+}
+
+.poa-summary .is-balance b {
+    color: #b45309;
+}
+
+.poa-summary .is-done b {
+    color: #15803d;
+}
+
+.poa-form {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px 16px;
+}
+
+.poa-form .span-2 {
+    grid-column: 1 / -1;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.poa-amount {
+    display: flex;
+    gap: 6px;
+}
+
+.poa-amount .input {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+.poa-history {
+    margin-top: 18px;
+}
+
+.poa-history h4 {
+    margin: 0 0 8px;
+    font-size: 14px;
+}
+
+[data-theme="dark"] .poa-note.is-advance {
+    background: rgba(139, 92, 246, .12);
+    color: #ddd6fe;
+    border-color: rgba(139, 92, 246, .3);
+}
+
+[data-theme="dark"] .poa-note.is-payment {
+    background: rgba(59, 130, 246, .12);
+    color: #bfdbfe;
+    border-color: rgba(59, 130, 246, .3);
+}
+
+@media (max-width: 640px) {
+    .poa-summary {
+        grid-template-columns: 1fr;
+    }
+
+    .poa-form {
+        grid-template-columns: 1fr;
+    }
+}

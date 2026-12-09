@@ -298,6 +298,38 @@ export function ProductForm({ record, opts: optsProp, accounts, defaultName = ""
   const [saveError, setSaveError] = useState("");
   const [saving, setSaving] = useState(false);
   const set = (k, v) => setF((x) => ({ ...x, [k]: v }));
+  const formNotify = useToast();
+
+  // "Add new" in a Unit dropdown → POST /unit-types (this client's own unit; an existing one with that name is reused)
+  const addUnitType = async (text) => {
+    const name = String(text || "").trim();
+    if (!name) { formNotify("Type the unit name first, then click Add new.", "error"); return null; }
+    try {
+      const res = await apiFetch("/unit-types", { method: "POST", body: JSON.stringify({ name }) });
+      setOpts((o) => (o.unit_types.some((t) => String(t.id) === String(res.id)) ? o
+        : { ...o, unit_types: [...o.unit_types, { id: res.id, name: res.name }].sort((a, b) => String(a.name).localeCompare(String(b.name))) }));
+      formNotify(res.message || `Unit ${res.name} added.`);
+      return res;
+    } catch (e) {
+      formNotify(e.message || "Couldn't add the unit.", "error");
+      return null;
+    }
+  };
+  // "Add new" in a component's Item dropdown → POST /products/quick (Stock Item, next Item ID, its own accounts)
+  const addQuickProduct = async (text) => {
+    const description = String(text || "").trim();
+    if (!description) { formNotify("Type the item name first, then click Add new.", "error"); return null; }
+    try {
+      const res = await apiFetch("/products/quick", { method: "POST", body: JSON.stringify({ description }) });
+      setClassProducts((l) => ((l || []).some((p) => String(p.id) === String(res.id)) ? l : [...(l || []), res]));
+      refreshLookups?.();
+      formNotify(res.message || `${res.item_code} added.`);
+      return res;
+    } catch (e) {
+      formNotify(e.message || "Couldn't add the item.", "error");
+      return null;
+    }
+  };
   // new product → every account follows the default until it is picked by hand
   const [auto, setAuto] = useState(() => Object.fromEntries(Object.keys(ACCT_DEFAULTS).map((k) => [k, !record])));
   const desc = f.description.trim();
@@ -738,6 +770,8 @@ export function ProductForm({ record, opts: optsProp, accounts, defaultName = ""
                           value={u.unit_type_id}
                           onChange={(v) => setUnit(u.key, "unit_type_id", v)}
                           options={[{ value: "", label: "— Select —" }, ...opts.unit_types.map((t) => ({ value: String(t.id), label: t.name }))]}
+                          onAddNew={async (t) => { const ut = await addUnitType(t); if (ut) setUnit(u.key, "unit_type_id", String(ut.id)); }}
+                          addNewLabel="Add new unit"
                           aria-label={`Unit, row ${r + 1}`}
                         />
                       </td>
@@ -797,7 +831,8 @@ export function ProductForm({ record, opts: optsProp, accounts, defaultName = ""
       </div>
 
       {tab === "details" && KIND_TAB[kind] && (
-        <ProductClassDetails kind={kind} className={className} f={f} set={set} extra={extra} setExtra={setExtra}
+        <ProductClassDetails kind={kind} className={className} f={f} set={set} extra={extra} setExtra={setExtra} unitTypes={opts.unit_types}
+          onAddUnitType={addUnitType} onAddProduct={addQuickProduct}
           products={classProducts} itemId={record?.id} loading={extraLoading} />
       )}
       {tab === "details" && !KIND_TAB[kind] && (

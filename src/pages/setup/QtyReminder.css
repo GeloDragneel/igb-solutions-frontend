@@ -1,0 +1,141 @@
+/* Products → Assembly → Components: fractions / unit sizes reminder */
+.qr {
+    margin-top: 10px;
+    border: 1px solid rgba(245, 158, 11, .35);
+    border-radius: 12px;
+    background: rgba(254, 243, 199, .45);
+    overflow: hidden;
+}
+
+.qr-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    padding: 9px 12px;
+    border: 0;
+    background: none;
+    color: var(--text, #0f172a);
+    font: inherit;
+    font-size: 13px;
+    text-align: left;
+    cursor: pointer;
+}
+
+.qr-head:hover {
+    background: rgba(254, 243, 199, .7);
+}
+
+.qr-ico {
+    flex: none;
+}
+
+.qr-head b {
+    flex: none;
+}
+
+.qr-sub {
+    flex: 1 1 auto;
+    min-width: 0;
+    color: var(--muted, #64748b);
+    font-size: 12px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.qr-sub code {
+    padding: 0 4px;
+    border-radius: 4px;
+    background: rgba(255, 255, 255, .8);
+    font-size: 11px;
+}
+
+.qr-caret {
+    flex: none;
+    color: #b45309;
+}
+
+.qr-body {
+    padding: 4px 12px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.qr-title {
+    display: block;
+    margin-bottom: 6px;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: .05em;
+    text-transform: uppercase;
+    color: #92400e;
+}
+
+.qr-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.qr-chip {
+    padding: 3px 9px;
+    border: 1px solid rgba(245, 158, 11, .3);
+    border-radius: 999px;
+    background: var(--card, #fff);
+    font-size: 12px;
+    color: var(--text, #0f172a);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+
+.qr-chip b {
+    color: #b45309;
+}
+
+.qr-tips {
+    margin: 0;
+    padding-left: 18px;
+    font-size: 12px;
+    color: var(--text, #334155);
+    line-height: 1.55;
+}
+
+[data-theme="dark"] .qr {
+    background: rgba(120, 53, 15, .2);
+    border-color: rgba(245, 158, 11, .3);
+}
+
+[data-theme="dark"] .qr-head:hover {
+    background: rgba(120, 53, 15, .3);
+}
+
+[data-theme="dark"] .qr-head,
+[data-theme="dark"] .qr-tips {
+    color: #e2e8f0;
+}
+
+[data-theme="dark"] .qr-chip {
+    background: #0f172a;
+    color: #e2e8f0;
+}
+
+[data-theme="dark"] .qr-chip b,
+[data-theme="dark"] .qr-caret {
+    color: #fbbf24;
+}
+
+[data-theme="dark"] .qr-title {
+    color: #fcd34d;
+}
+
+[data-theme="dark"] .qr-sub code {
+    background: #1e293b;
+}
+
+@media (max-width: 640px) {
+    .qr-sub {
+        white-space: normal;
+    }
+}

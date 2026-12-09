@@ -5,10 +5,12 @@
 //   Assembly            → Components     (items it is made of + quantity → build cost)
 //   Service             → Service        (rate basis, estimated duration)
 //   Non-stock item      → no extra tab
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { apiFetch } from "../../context/AuthContext";
 import SearchSelect from "../../components/SearchSelect";
 import Icon from "../../components/Icons";
 import "./ProductClassDetails.css";
+import "./QtyReminder.css";
 
 /* ---------- which kind is an Item Class (by its name) ---------- */
 export function classKind(name) {
@@ -35,6 +37,71 @@ const DURATION_UNITS = [{ value: "minutes", label: "Minute(s)" }, { value: "hour
 let seq = 0;
 const k = () => `x${seq++}`;
 const clean = (v) => String(v).replace(/[^\d.]/g, "").replace(/(\..*)\./g, "$1");
+// Unit Qty / Qty also take a fraction or a mixed number: "1/2" → 0.5 · "1 1/2" → 1.5 (worked out when you leave the cell)
+const cleanFrac = (v) => String(v).replace(/[^\d./ ]/g, "").replace(/\s+/g, " ").replace(/^\s+/, "");
+const fracToNum = (v) => {
+    const t = String(v || "").trim();
+    const m = t.match(/^(?:(\d+(?:\.\d+)?)\s+)?(\d+(?:\.\d+)?)\s*\/\s*(\d+(?:\.\d+)?)$/);
+    if (m) {
+        const den = Number(m[3]);
+        if (!den) return t;
+        return String(Math.round(((Number(m[1]) || 0) + Number(m[2]) / den) * 10000) / 10000);
+    }
+    return clean(t);
+};
+
+/* quick reminder under the Components grid: fractions → decimals and common unit sizes */
+const FRACTIONS = [
+    ["1/2", "0.5"], ["1/3", "0.3333"], ["2/3", "0.6667"], ["1/4", "0.25"], ["3/4", "0.75"],
+    ["1/5", "0.2"], ["2/5", "0.4"], ["3/5", "0.6"], ["4/5", "0.8"], ["1/6", "0.1667"], ["5/6", "0.8333"],
+    ["1/8", "0.125"], ["3/8", "0.375"], ["5/8", "0.625"], ["7/8", "0.875"], ["1/10", "0.1"],
+    ["1/12", "0.0833"], ["1/16", "0.0625"], ["1/20", "0.05"], ["1/24", "0.0417"], ["1/25", "0.04"],
+    ["1/50", "0.02"], ["1/100", "0.01"], ["1 1/2", "1.5"], ["2 1/2", "2.5"],
+];
+const UNIT_SIZES = [
+    ["1 DOZEN", "12 PCS"], ["1 BOX", "pcs inside (e.g. 12 / 24 / 50)"], ["1 KILO", "1,000 GRAMS"], ["1 GRAM", "1,000 MILLIGRAMS"],
+    ["1 METRIC TON", "1,000 KILOS"], ["1 POUND", "0.4536 KILO"], ["1 KILO", "2.2046 POUNDS"], ["1 OUNCE", "28.35 GRAMS"],
+    ["1 LITER", "1,000 MILLILITERS"], ["1 GALLON", "3.785 LITERS"], ["1 CUBIC METER", "1,000 LITERS"], ["1 DRUM", "200 LITERS"],
+    ["1 SACK 50kls", "50 KILOS"], ["1 SACK 25kls", "25 KILOS"], ["1 HALF SACK 12.5kls", "12.5 KILOS"], ["1 CAVAN (rice)", "50 KILOS"],
+    ["1 METER", "100 CENTIMETERS"], ["1 CENTIMETER", "10 MILLIMETERS"], ["1 KILOMETER", "1,000 METERS"], ["1 FOOT", "12 INCHES · 0.3048 METER"],
+    ["1 INCH", "2.54 CENTIMETERS"], ["1 CUBIC FEET", "28.32 LITERS"], ["1 REAM", "500 SHEETS"], ["1 PAIR", "2 PCS"],
+];
+
+function QtyReminder() {
+    const [open, setOpen] = useState(false);
+    return (
+        <div className={`qr${open ? " is-open" : ""}`}>
+            <button type="button" className="qr-head" onClick={() => setOpen(!open)} aria-expanded={open}>
+                <span className="qr-ico" aria-hidden="true">💡</span>
+                <b>Reminder</b>
+                <span className="qr-sub">fractions → decimals · common unit sizes · you can type <code>1/2</code> or <code>1 1/2</code> in Unit Qty / Qty</span>
+                <span className="qr-caret" aria-hidden="true">{open ? "▴" : "▾"}</span>
+            </button>
+            {open && (
+                <div className="qr-body">
+                    <div className="qr-group">
+                        <span className="qr-title">Fractions</span>
+                        <div className="qr-chips">
+                            {FRACTIONS.map(([a, b]) => <span key={a} className="qr-chip"><b>{a}</b> = {b}</span>)}
+                        </div>
+                    </div>
+                    <div className="qr-group">
+                        <span className="qr-title">Unit sizes (Unit Qty)</span>
+                        <div className="qr-chips">
+                            {UNIT_SIZES.map(([a, b], i) => <span key={i} className="qr-chip"><b>{a}</b> = {b}</span>)}
+                        </div>
+                    </div>
+                    <ul className="qr-tips">
+                        <li><b>Unit Qty</b> = how many base units are in the unit you picked (1 BOX of 24 → 24). Base unit = the ★ unit of that item.</li>
+                        <li><b>Qty</b> = how many of that unit go into 1 piece of this Assembly (half a box → 0.5).</li>
+                        <li>Using less than a whole unit: Unit Qty stays the size, Qty is the part (250 grams from a KILO item → Unit KILO, Unit Qty 1, Qty 0.25).</li>
+                        <li><b>Cost</b> = last unit cost × Unit Qty × Qty.</li>
+                    </ul>
+                </div>
+            )}
+        </div>
+    );
+}
 const money = (n) => (Number(n) || 0).toLocaleString("en-PH", { minimumFractionDigits: 2, maximumFractionDigits: 4 });
 const vKey = (v) => `${String(v.size || "").trim().toLowerCase()}|${String(v.color || "").trim().toLowerCase()}`;
 
@@ -43,7 +110,10 @@ export function toExtra(res) {
     return {
         variants: (res?.variants || []).map((v) => ({ key: k(), id: v.id, size: v.size || "", color: v.color || "", sku: v.sku || "", price: v.price ?? "", is_active: !!Number(v.is_active ?? 1) })),
         serials: (res?.serials || []).map((s) => ({ key: k(), id: s.id, serial_no: s.serial_no || "", status: s.status || "In stock", remarks: s.remarks || "" })),
-        components: (res?.components || []).map((c) => ({ key: k(), id: c.id, component_item_id: String(c.component_item_id || ""), quantity: c.quantity ?? "1" })),
+        components: (res?.components || []).map((c) => ({
+            key: k(), id: c.id, component_item_id: String(c.component_item_id || ""), quantity: c.quantity ?? "1",
+            unit_type_id: c.unit_type_id ? String(c.unit_type_id) : "", unit_qty: c.unit_qty != null ? String(Number(c.unit_qty)) : "1",
+        })),
     };
 }
 
@@ -71,6 +141,7 @@ export function validateExtra(kind, extra) {
         for (const c of extra.components) {
             if (!c.component_item_id) return "Components: pick the item on every row.";
             if (!(Number(c.quantity) > 0)) return "Components: quantity must be more than 0.";
+            if (!(Number(c.unit_qty || 1) > 0)) return "Components: unit qty must be more than 0.";
             if (seen.has(c.component_item_id)) return "Components: an item is listed twice.";
             seen.add(c.component_item_id);
         }
@@ -99,13 +170,16 @@ export function extraPayload(kind, extra, f) {
         out.serials = extra.serials.map((s) => ({ id: s.id || null, serial_no: String(s.serial_no).trim(), status: s.status || "In stock", remarks: String(s.remarks).trim() || null }));
     }
     if (kind === "assembly") {
-        out.components = extra.components.map((c, i) => ({ id: c.id || null, component_item_id: Number(c.component_item_id), quantity: Number(c.quantity), sort_order: i }));
+        out.components = extra.components.map((c, i) => ({
+            id: c.id || null, component_item_id: Number(c.component_item_id), quantity: Number(c.quantity), sort_order: i,
+            unit_type_id: c.unit_type_id ? Number(c.unit_type_id) : null, unit_qty: Number(c.unit_qty) > 0 ? Number(c.unit_qty) : 1,
+        }));
     }
     return out;
 }
 
 /* ===================================================================== */
-export default function ProductClassDetails({ kind, className, f, set, extra, setExtra, products, itemId, loading }) {
+export default function ProductClassDetails({ kind, className, f, set, extra, setExtra, products, itemId, loading, unitTypes = [], onAddUnitType, onAddProduct }) {
     if (!KIND_TAB[kind]) return null;
     return (
         <div className="pcd">
@@ -144,7 +218,8 @@ export default function ProductClassDetails({ kind, className, f, set, extra, se
                 <>
                     {kind === "master" && <Variants f={f} extra={extra} setExtra={setExtra} />}
                     {kind === "serial" && <Serials f={f} set={set} extra={extra} setExtra={setExtra} />}
-                    {kind === "assembly" && <Components extra={extra} setExtra={setExtra} products={products} itemId={itemId} />}
+                    {kind === "assembly" && <Components extra={extra} setExtra={setExtra} products={products} itemId={itemId} unitTypes={unitTypes}
+                        onAddUnitType={onAddUnitType} onAddProduct={onAddProduct} />}
                     {kind === "service" && <Service f={f} set={set} />}
                 </>
             )}
@@ -334,19 +409,64 @@ function Serials({ f, set, extra, setExtra }) {
 }
 
 /* ---------- Assembly: components (Excel-like, same as the Unit List) ---------- */
-function Components({ extra, setExtra, products, itemId }) {
+function Components({ extra, setExtra, products, itemId, unitTypes = [], onAddUnitType, onAddProduct }) {
     const rows = extra.components;
     const setRows = (fn) => setExtra((x) => ({ ...x, components: fn(x.components) }));
     const setRow = (key, field, v) => setRows((l) => l.map((r) => (r.key === key ? { ...r, [field]: v } : r)));
+
+    // each component's own units (Unit List of that product): item id → [{ unit_type_id, value }]
+    const [unitsOf, setUnitsOf] = useState({});
+    const typeName = useMemo(() => Object.fromEntries((unitTypes || []).map((t) => [String(t.id), t.name])), [unitTypes]);
+    const loadUnits = (id) => {
+        if (!id || unitsOf[id]) return Promise.resolve(unitsOf[id] || []);
+        return apiFetch(`/products/${id}/units`)
+            .then((l) => {
+                const list = (Array.isArray(l) ? l : []).filter((u) => u.unit_type_id)
+                    .map((u) => ({ unit_type_id: String(u.unit_type_id), value: Number(u.description) > 0 ? Number(u.description) : 1 }));
+                setUnitsOf((m) => ({ ...m, [id]: list }));
+                return list;
+            })
+            .catch(() => { setUnitsOf((m) => ({ ...m, [id]: [] })); return []; });
+    };
+    // units of the components already saved
+    useEffect(() => {
+        [...new Set(rows.map((r) => r.component_item_id).filter(Boolean))].forEach((id) => loadUnits(id));
+    }, [rows.map((r) => r.component_item_id).join(",")]); // eslint-disable-line react-hooks/exhaustive-deps
+    const unitOptions = (id, current) => {
+        const own = unitsOf[id] || [];
+        const list = own.length
+            ? own.map((u) => ({ value: u.unit_type_id, label: typeName[u.unit_type_id] || `Unit ${u.unit_type_id}`, hint: u.value !== 1 ? `${u.value} per unit` : undefined }))
+            : (unitTypes || []).map((t) => ({ value: String(t.id), label: t.name }));       // no Unit List on that product → any unit
+        // a unit just added (or picked before) that is not in the product's Unit List still shows
+        if (current && !list.some((o) => o.value === String(current))) list.push({ value: String(current), label: typeName[current] || `Unit ${current}` });
+        return [{ value: "", label: "—" }, ...list];
+    };
+    // picking the item → its default unit (★ first row of its Unit List) and that unit's value
+    const pickItem = (r, i, v) => {
+        setRow(r.key, "component_item_id", v);
+        if (!v) return;
+        loadUnits(v).then((list) => {
+            const u = list[0];
+            setRows((l) => l.map((x) => (x.key === r.key ? { ...x, unit_type_id: u ? u.unit_type_id : "", unit_qty: String(u ? u.value : 1) } : x)));
+        });
+        focusQty(i);
+    };
+    // picking the unit → its value from that product's Unit List (still editable)
+    const pickUnit = (r, v) => {
+        const u = (unitsOf[r.component_item_id] || []).find((x) => x.unit_type_id === v);
+        setRows((l) => l.map((x) => (x.key === r.key ? { ...x, unit_type_id: v, unit_qty: String(u ? u.value : x.unit_qty || 1) } : x)));
+    };
     const byId = useMemo(() => Object.fromEntries((products || []).map((p) => [String(p.id), p])), [products]);
     const options = useMemo(() => [{ value: "", label: "— Select item —" },
     ...(products || []).filter((p) => String(p.id) !== String(itemId || ""))
         .map((p) => ({ value: String(p.id), label: `${p.item_code} – ${p.description}` }))], [products, itemId]);
-    const lineCost = (r) => (Number(byId[r.component_item_id]?.last_unit_cost) || 0) * (Number(r.quantity) || 0);
+    // last unit cost is per base unit → × unit qty (BOX = 12) × qty
+    const unitCost = (r) => (Number(byId[r.component_item_id]?.last_unit_cost) || 0) * (Number(r.unit_qty) > 0 ? Number(r.unit_qty) : 1);
+    const lineCost = (r) => unitCost(r) * (Number(r.quantity) || 0);
     const total = rows.reduce((s, r) => s + lineCost(r), 0);
 
     // Enter / ↓ next row (a new one at the end, its Item opens) · ↑ row above
-    const newRow = () => ({ key: k(), id: null, component_item_id: "", quantity: "1" });
+    const newRow = () => ({ key: k(), id: null, component_item_id: "", quantity: "1", unit_type_id: "", unit_qty: "1" });
     const openLastItem = () => requestAnimationFrame(() => {
         const list = document.querySelectorAll(".pcd-comp .pu-unit button");
         list[list.length - 1]?.focus();
@@ -371,15 +491,19 @@ function Components({ extra, setExtra, products, itemId }) {
                     <colgroup>
                         <col style={{ width: 40 }} />
                         <col />
-                        <col style={{ width: "13%" }} />
-                        <col style={{ width: "17%" }} />
-                        <col style={{ width: "17%" }} />
+                        <col style={{ width: "15%" }} />
+                        <col style={{ width: "11%" }} />
+                        <col style={{ width: "10%" }} />
+                        <col style={{ width: "14%" }} />
+                        <col style={{ width: "14%" }} />
                         <col style={{ width: 34 }} />
                     </colgroup>
                     <thead>
                         <tr>
                             <th className="pu-num">#</th>
                             <th>Item</th>
+                            <th>Unit</th>
+                            <th className="ta-right" title="Base units in this unit (e.g. 1 BOX = 12 PCS)">Unit Qty</th>
                             <th className="ta-right">Qty</th>
                             <th className="ta-right">Unit Cost</th>
                             <th className="ta-right">Cost</th>
@@ -388,21 +512,37 @@ function Components({ extra, setExtra, products, itemId }) {
                     </thead>
                     <tbody>
                         {!products && (
-                            <tr><td colSpan={6}><span className="sk sk-cell" style={{ width: "100%" }} /></td></tr>
+                            <tr><td colSpan={8}><span className="sk sk-cell" style={{ width: "100%" }} /></td></tr>
                         )}
                         {products && rows.map((r, i) => (
                             <tr key={r.key}>
                                 <td className="pu-num">{i + 1}</td>
                                 <td className="pu-cell pu-unit">
-                                    <SearchSelect value={r.component_item_id} onChange={(v) => { setRow(r.key, "component_item_id", v); if (v) focusQty(i); }}
-                                        options={options} aria-label={`Item, row ${i + 1}`} />
+                                    <SearchSelect value={r.component_item_id} onChange={(v) => pickItem(r, i, v)}
+                                        options={options} aria-label={`Item, row ${i + 1}`}
+                                        onAddNew={onAddProduct ? async (t) => { const p = await onAddProduct(t); if (p) pickItem(r, i, String(p.id)); } : undefined}
+                                        addNewLabel="Add new item" />
+                                </td>
+                                <td className="pu-cell pu-unit">
+                                    <SearchSelect value={r.unit_type_id || ""} onChange={(v) => pickUnit(r, v)} disabled={!r.component_item_id}
+                                        options={unitOptions(r.component_item_id, r.unit_type_id)} aria-label={`Unit, row ${i + 1}`}
+                                        onAddNew={onAddUnitType ? async (t) => { const ut = await onAddUnitType(t); if (ut) pickUnit(r, String(ut.id)); } : undefined}
+                                        addNewLabel="Add new unit" />
+                                </td>
+                                <td className="pu-cell">
+                                    <input className="pu-input" inputMode="decimal" value={r.unit_qty ?? "1"} placeholder="1" disabled={!r.component_item_id}
+                                        onFocus={(e) => e.target.select()} onChange={(e) => setRow(r.key, "unit_qty", cleanFrac(e.target.value))}
+                                        onBlur={(e) => setRow(r.key, "unit_qty", fracToNum(e.target.value))}
+                                        aria-label={`Unit qty, row ${i + 1}`} />
                                 </td>
                                 <td className="pu-cell">
                                     <input className="pu-input" inputMode="decimal" data-r={i} value={r.quantity} placeholder="1"
-                                        onFocus={(e) => e.target.select()} onChange={(e) => setRow(r.key, "quantity", clean(e.target.value))}
-                                        onKeyDown={(e) => qtyKey(e, i)} aria-label={`Qty, row ${i + 1}`} />
+                                        onFocus={(e) => e.target.select()} onChange={(e) => setRow(r.key, "quantity", cleanFrac(e.target.value))}
+                                        onBlur={(e) => setRow(r.key, "quantity", fracToNum(e.target.value))}
+                                        onKeyDown={(e) => { if (e.key === "Enter" || e.key === "ArrowDown" || e.key === "ArrowUp") setRow(r.key, "quantity", fracToNum(e.target.value)); qtyKey(e, i); }}
+                                        aria-label={`Qty, row ${i + 1}`} />
                                 </td>
-                                <td className="pu-cell pcd-ro">{r.component_item_id ? money(byId[r.component_item_id]?.last_unit_cost) : ""}</td>
+                                <td className="pu-cell pcd-ro">{r.component_item_id ? money(unitCost(r)) : ""}</td>
                                 <td className="pu-cell pcd-ro strong">{r.component_item_id ? money(lineCost(r)) : ""}</td>
                                 <td className="pu-cell pu-del">
                                     <button type="button" onClick={() => setRows((l) => l.filter((x) => x.key !== r.key))} aria-label={`Remove row ${i + 1}`} title="Remove row">
@@ -414,7 +554,7 @@ function Components({ extra, setExtra, products, itemId }) {
                         {products && (
                             <tr className="pu-new">
                                 <td className="pu-num">+</td>
-                                <td colSpan={5}>
+                                <td colSpan={7}>
                                     <button type="button" className="pu-add" onClick={addRow}>
                                         {rows.length ? "Add component" : "No components yet – click to add the first item"}
                                     </button>
@@ -425,7 +565,7 @@ function Components({ extra, setExtra, products, itemId }) {
                     {rows.length > 0 && (
                         <tfoot>
                             <tr className="pcd-total">
-                                <td colSpan={4} className="ta-right">Cost to build 1 piece</td>
+                                <td colSpan={6} className="ta-right">Cost to build 1 piece</td>
                                 <td className="ta-right">{money(total)}</td>
                                 <td />
                             </tr>
@@ -434,8 +574,9 @@ function Components({ extra, setExtra, products, itemId }) {
                 </table>
             </div>
             <p className="field-hint" style={{ marginTop: 8 }}>
-                Unit Cost = each item's last unit cost. <kbd>Enter</kbd> / <kbd>↓</kbd> next row (adds one at the end) · <kbd>↑</kbd> row above.
+                Unit = the item's own units (its Unit List) · Unit Qty = base units in that unit (1 BOX = 12) · Unit Cost = last unit cost × Unit Qty. <kbd>Enter</kbd> / <kbd>↓</kbd> next row (adds one at the end) · <kbd>↑</kbd> row above.
             </p>
+            <QtyReminder />
         </fieldset>
     );
 }
