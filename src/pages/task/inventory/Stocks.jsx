@@ -7,7 +7,6 @@ import ConfirmDialog from "../../../components/ConfirmDialog";
 import SearchSelect from "../../../components/SearchSelect";
 import { useToast } from "../../../components/Toast";
 import { useAuth, apiFetch } from "../../../context/AuthContext";
-import { useLocation, useNavigate } from "react-router-dom";
 import { INVENTORY_TABS } from "./inventoryMeta";
 import "./StocksDetails.css";
 
@@ -305,12 +304,18 @@ function docLinks(type, r) {
   return { main: grn ? `/task/inventory/receive/${enc(grn)}` : ref, ref, doc: grn ? `/task/inventory/receive/${enc(grn)}` : null };
 }
 
+// a /task/… page → the same record in a popup frame (/view/…: no sidebar / top bar), like Home and the reports
+const viewUrl = (to) => String(to || "")
+  .replace(/^\/task\/purchases\/purchase-orders\//, "/view/purchase-orders/")
+  .replace(/^\/task\/inventory\/receive\//, "/view/receive/")
+  .replace(/^\/task\/(sales|purchases|expenses)\//, "/view/$1/");
+const docTitle = (to) => (/purchase-orders/.test(to) ? "Purchase Order" : /inventory\/receive/.test(to) ? "Receive Inventory"
+  : /\/sales\//.test(to) ? "Sales" : "Purchases");
+
 /* ---------- Delivery / Sold / Adjustment popup (old modal_PopupDetails) ---------- */
 function DetailsModal({ itemId, itemName, mode, type, periodKey: k, label, onClose, onEdit, onDeleted }) {
-  const navigate = useNavigate();
-  const location = useLocation();
-  // open the document's page; Close / Back there comes back to Stocks
-  const open = (to) => { if (!to) return; onClose(); navigate(to, { state: { from: location.pathname } }); };
+  const [frame, setFrame] = useState(null);   // { title, url } the document, in a popup over this one
+  const open = (to, text) => { if (to) setFrame({ title: `${docTitle(to)} · ${decodeURIComponent(to.split("/").pop())}${text && text !== decodeURIComponent(to.split("/").pop()) ? ` (${text})` : ""}`, url: viewUrl(to) }); };
   const [rows, setRows] = useState(null);
   const [error, setError] = useState("");
   const [toDelete, setToDelete] = useState(null);
@@ -362,7 +367,7 @@ function DetailsModal({ itemId, itemName, mode, type, periodKey: k, label, onClo
                 : (text || "—"));
               return (
                 <tr key={`${r.source || type}-${r.id}`} className={lk.main ? "stk-row" : undefined}
-                  onClick={lk.main ? () => open(lk.main) : undefined} title={lk.main ? "Click to open" : undefined}>
+                  onClick={lk.main ? () => open(lk.main, r.reference) : undefined} title={lk.main ? "Click to open" : undefined}>
                   <td>{r.date}</td>
                   <td className="ta-right mono">{n2(r.qty)}</td>
                   {!isAdj && <td className="ta-right mono">{n2(r.price)}</td>}
@@ -394,6 +399,12 @@ function DetailsModal({ itemId, itemName, mode, type, periodKey: k, label, onClo
           )}
         </table>
       </div>
+      {frame && (
+        <Modal title={frame.title} onClose={() => setFrame(null)} size="xxlg">
+          <iframe src={frame.url} title={frame.title}
+            style={{ display: "block", width: "100%", height: "78vh", border: 0, borderRadius: 10, background: "var(--bg, #f4f6fb)" }} />
+        </Modal>
+      )}
       {toDelete && (
         <ConfirmDialog title="Delete this adjustment?" message={`${n2(toDelete.qty)} on ${toDelete.date} will be removed from stock.`}
           confirmLabel="Delete" onCancel={() => setToDelete(null)} onConfirm={remove} />

@@ -256,6 +256,8 @@ export const BANKING_TABS = [
   { to: "/task/banking/payment", label: "Payment" },
   { to: "/task/banking/petty-cash", label: "Petty Cash" },
   { to: "/task/banking/reconciliation", label: "Bank Reconciliation" },
+  { to: "/task/banking/credit-memo", label: "Credit Memo" },
+  { to: "/task/banking/debit-memo", label: "Debit Memo" },
 ];
 
 // Add sub pages to ROUTE_META so the title and breadcrumbs work

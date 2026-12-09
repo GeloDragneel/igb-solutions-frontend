@@ -85,6 +85,7 @@ import Banking from "./pages/task/Banking";
 import BankingPayment from "./pages/task/banking/Payment";
 import PettyCash from "./pages/task/banking/PettyCash";
 import BankRecon from "./pages/task/banking/BankRecon";
+import { CreditMemo, DebitMemo } from "./pages/task/banking/Memos";
 import LoanManagement from "./pages/task/LoanManagement";
 
 import Receivables, { AgedReceivables } from "./pages/books/Receivables";
@@ -209,6 +210,8 @@ const PAGES = {
   "/task/banking/payment": BankingPayment,
   "/task/banking/petty-cash": PettyCash,
   "/task/banking/reconciliation": BankRecon,
+  "/task/banking/credit-memo": CreditMemo,
+  "/task/banking/debit-memo": DebitMemo,
 
   "/task/loans": LoanManagement,
 
