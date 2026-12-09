@@ -215,22 +215,22 @@ export const SALES_TABS = [
   { to: "/task/sales", label: "Invoice", end: true },
   { to: "/task/sales-orders", label: "Sales Order" },
   { to: "/task/sales/scanned-receipts", label: "Scanned Receipts" },
-  { to: "/task/sales/invalid", label: "Invalid - Partially Invalid - Cancel" },
-  { to: "/task/sales/for-collection", label: "For Collection" },
+  // { to: "/task/sales/invalid", label: "Invalid - Partially Invalid - Cancel" },
+  // { to: "/task/sales/for-collection", label: "For Collection" },
 ];
 
 export const PURCHASE_TABS = [
   { to: "/task/purchases", label: "Vendor Invoices", end: true },
   { to: "/task/purchases/purchase-orders", label: "Purchase Order" },
   { to: "/task/purchases/scanned-receipts", label: "Scanned Receipts" },
-  { to: "/task/purchases/invalid", label: "Invalid - Partially Invalid - Cancel" },
-  { to: "/task/purchases/for-payment", label: "For Payment" },
+  // { to: "/task/purchases/invalid", label: "Invalid - Partially Invalid - Cancel" },
+  // { to: "/task/purchases/for-payment", label: "For Payment" },
 ];
 
 export const EXPENSE_TABS = [
   { to: "/task/expenses", label: "Expense Transaction", end: true },
   { to: "/task/expenses/scanned-receipts", label: "Scanned Receipts" },
-  { to: "/task/expenses/invalid", label: "Invalid - Partially Invalid - Cancel" },
+  // { to: "/task/expenses/invalid", label: "Invalid - Partially Invalid - Cancel" },
 ];
 
 export const INVENTORY_TABS = [
@@ -238,7 +238,7 @@ export const INVENTORY_TABS = [
   { to: "/task/inventory/stocks", label: "Stocks" },
   { to: "/task/inventory/variance", label: "Adjustment" },
   { to: "/task/inventory/adjustment", label: "Adjustment" },
-  { to: "/task/inventory/internal-transfer", label: "Internal Transfer" },
+  // { to: "/task/inventory/internal-transfer", label: "Internal Transfer" },
 ];
 // Other Reports → Inventory (each tab is its own route, all open InventoryReports.jsx)
 export const INVENTORY_REPORT_TABS = [

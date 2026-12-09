@@ -74,7 +74,7 @@ function QtyReminder() {
             <button type="button" className="qr-head" onClick={() => setOpen(!open)} aria-expanded={open}>
                 <span className="qr-ico" aria-hidden="true">💡</span>
                 <b>Reminder</b>
-                <span className="qr-sub">fractions → decimals · common unit sizes · you can type <code>1/2</code> or <code>1 1/2</code> in Unit Qty / Qty</span>
+                <span className="qr-sub">fractions → decimals · common unit sizes · you can type <code>1/2</code> or <code>1 1/2</code> in Qty</span>
                 <span className="qr-caret" aria-hidden="true">{open ? "▴" : "▾"}</span>
             </button>
             {open && (
@@ -86,16 +86,16 @@ function QtyReminder() {
                         </div>
                     </div>
                     <div className="qr-group">
-                        <span className="qr-title">Unit sizes (Unit Qty)</span>
+                        <span className="qr-title">Unit sizes (set in the item's Unit List)</span>
                         <div className="qr-chips">
                             {UNIT_SIZES.map(([a, b], i) => <span key={i} className="qr-chip"><b>{a}</b> = {b}</span>)}
                         </div>
                     </div>
                     <ul className="qr-tips">
-                        <li><b>Unit Qty</b> = how many base units are in the unit you picked (1 BOX of 24 → 24). Base unit = the ★ unit of that item.</li>
+                        <li><b>Unit</b> shows its size from the item's Unit List: BOX (24) = 24 base units. Base unit = the ★ unit of that item.</li>
                         <li><b>Qty</b> = how many of that unit go into 1 piece of this Assembly (half a box → 0.5).</li>
-                        <li>Using less than a whole unit: Unit Qty stays the size, Qty is the part (250 grams from a KILO item → Unit KILO, Unit Qty 1, Qty 0.25).</li>
-                        <li><b>Cost</b> = last unit cost × Unit Qty × Qty.</li>
+                        <li>Using less than a whole unit: pick the unit, Qty is the part (250 grams from a KILO item → Unit KILO (1), Qty 0.25).</li>
+                        <li><b>Cost</b> = last unit cost × the unit's size × Qty.</li>
                     </ul>
                 </div>
             )}
@@ -435,7 +435,7 @@ function Components({ extra, setExtra, products, itemId, unitTypes = [], onAddUn
     const unitOptions = (id, current) => {
         const own = unitsOf[id] || [];
         const list = own.length
-            ? own.map((u) => ({ value: u.unit_type_id, label: typeName[u.unit_type_id] || `Unit ${u.unit_type_id}`, hint: u.value !== 1 ? `${u.value} per unit` : undefined }))
+            ? own.map((u) => ({ value: u.unit_type_id, label: `${typeName[u.unit_type_id] || `Unit ${u.unit_type_id}`} (${u.value})` }))
             : (unitTypes || []).map((t) => ({ value: String(t.id), label: t.name }));       // no Unit List on that product → any unit
         // a unit just added (or picked before) that is not in the product's Unit List still shows
         if (current && !list.some((o) => o.value === String(current))) list.push({ value: String(current), label: typeName[current] || `Unit ${current}` });
@@ -491,9 +491,9 @@ function Components({ extra, setExtra, products, itemId, unitTypes = [], onAddUn
                     <colgroup>
                         <col style={{ width: 40 }} />
                         <col />
-                        <col style={{ width: "15%" }} />
-                        <col style={{ width: "11%" }} />
-                        <col style={{ width: "10%" }} />
+                        <col style={{ width: "18%" }} />
+                        {/* <col style={{ width: "11%" }} />  Unit Qty (hidden) */}
+                        <col style={{ width: "12%" }} />
                         <col style={{ width: "14%" }} />
                         <col style={{ width: "14%" }} />
                         <col style={{ width: 34 }} />
@@ -503,7 +503,7 @@ function Components({ extra, setExtra, products, itemId, unitTypes = [], onAddUn
                             <th className="pu-num">#</th>
                             <th>Item</th>
                             <th>Unit</th>
-                            <th className="ta-right" title="Base units in this unit (e.g. 1 BOX = 12 PCS)">Unit Qty</th>
+                            {/* <th className="ta-right" title="Base units in this unit (e.g. 1 BOX = 12 PCS)">Unit Qty</th>  hidden – it comes from the Unit List, shown in the Unit: BOX (12) */}
                             <th className="ta-right">Qty</th>
                             <th className="ta-right">Unit Cost</th>
                             <th className="ta-right">Cost</th>
@@ -512,7 +512,7 @@ function Components({ extra, setExtra, products, itemId, unitTypes = [], onAddUn
                     </thead>
                     <tbody>
                         {!products && (
-                            <tr><td colSpan={8}><span className="sk sk-cell" style={{ width: "100%" }} /></td></tr>
+                            <tr><td colSpan={7}><span className="sk sk-cell" style={{ width: "100%" }} /></td></tr>
                         )}
                         {products && rows.map((r, i) => (
                             <tr key={r.key}>
@@ -529,12 +529,14 @@ function Components({ extra, setExtra, products, itemId, unitTypes = [], onAddUn
                                         onAddNew={onAddUnitType ? async (t) => { const ut = await onAddUnitType(t); if (ut) pickUnit(r, String(ut.id)); } : undefined}
                                         addNewLabel="Add new unit" />
                                 </td>
+                                {/* Unit Qty hidden – filled in from the item's Unit List when the Unit is picked (still saved)
                                 <td className="pu-cell">
                                     <input className="pu-input" inputMode="decimal" value={r.unit_qty ?? "1"} placeholder="1" disabled={!r.component_item_id}
                                         onFocus={(e) => e.target.select()} onChange={(e) => setRow(r.key, "unit_qty", cleanFrac(e.target.value))}
                                         onBlur={(e) => setRow(r.key, "unit_qty", fracToNum(e.target.value))}
                                         aria-label={`Unit qty, row ${i + 1}`} />
                                 </td>
+                                */}
                                 <td className="pu-cell">
                                     <input className="pu-input" inputMode="decimal" data-r={i} value={r.quantity} placeholder="1"
                                         onFocus={(e) => e.target.select()} onChange={(e) => setRow(r.key, "quantity", cleanFrac(e.target.value))}
@@ -554,7 +556,7 @@ function Components({ extra, setExtra, products, itemId, unitTypes = [], onAddUn
                         {products && (
                             <tr className="pu-new">
                                 <td className="pu-num">+</td>
-                                <td colSpan={7}>
+                                <td colSpan={6}>
                                     <button type="button" className="pu-add" onClick={addRow}>
                                         {rows.length ? "Add component" : "No components yet – click to add the first item"}
                                     </button>
@@ -565,7 +567,7 @@ function Components({ extra, setExtra, products, itemId, unitTypes = [], onAddUn
                     {rows.length > 0 && (
                         <tfoot>
                             <tr className="pcd-total">
-                                <td colSpan={6} className="ta-right">Cost to build 1 piece</td>
+                                <td colSpan={5} className="ta-right">Cost to build 1 piece</td>
                                 <td className="ta-right">{money(total)}</td>
                                 <td />
                             </tr>
@@ -574,7 +576,7 @@ function Components({ extra, setExtra, products, itemId, unitTypes = [], onAddUn
                 </table>
             </div>
             <p className="field-hint" style={{ marginTop: 8 }}>
-                Unit = the item's own units (its Unit List) · Unit Qty = base units in that unit (1 BOX = 12) · Unit Cost = last unit cost × Unit Qty. <kbd>Enter</kbd> / <kbd>↓</kbd> next row (adds one at the end) · <kbd>↑</kbd> row above.
+                Unit = the item's own units (its Unit List), with its size: BOX (12) = 12 base units · Qty = how many of that unit go into 1 piece · Unit Cost = last unit cost × the unit's size. <kbd>Enter</kbd> / <kbd>↓</kbd> next row (adds one at the end) · <kbd>↑</kbd> row above.
             </p>
             <QtyReminder />
         </fieldset>

@@ -6,6 +6,6 @@ export const INVENTORY_TABS = [
   { to: INVENTORY_PATH, label: "Receive Inventory", end: true },
   { to: `${INVENTORY_PATH}/stocks`, label: "Stocks" },
   { to: `${INVENTORY_PATH}/variance`, label: "Adjustment" },
-  { to: `${INVENTORY_PATH}/internal-transfer`, label: "Internal Transfer" },
+  // { to: `${INVENTORY_PATH}/internal-transfer`, label: "Internal Transfer" },
   { to: `${INVENTORY_PATH}/settings`, label: "Settings" },
 ];
