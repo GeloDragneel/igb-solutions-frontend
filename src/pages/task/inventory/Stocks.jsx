@@ -117,7 +117,7 @@ export default function Stocks() {
           actions={[
             // { label: onlyAdj ? "Clear Adjustment" : "See Adjustment", icon: "filter", onClick: () => setOnlyAdj((v) => !v) },
             { label: loading ? "Loading…" : "Search", icon: "refresh", onClick: load, disabled: loading || !itemIds.length },
-            { label: "Add Adjustment", icon: "plus", variant: "primary", onClick: openAdd, disabled: !lk },
+            // { label: "Add Adjustment", icon: "plus", variant: "primary", onClick: openAdd, disabled: !lk },
           ]}
           extra={
             <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>

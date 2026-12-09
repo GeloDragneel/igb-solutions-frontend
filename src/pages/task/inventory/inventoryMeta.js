@@ -5,7 +5,7 @@ export const RECEIVE_DETAIL_PATH = "/task/inventory/receive"; // + "/new" or "/G
 export const INVENTORY_TABS = [
   { to: INVENTORY_PATH, label: "Receive Inventory", end: true },
   { to: `${INVENTORY_PATH}/stocks`, label: "Stocks" },
-  { to: `${INVENTORY_PATH}/variance`, label: "Variance" },
+  { to: `${INVENTORY_PATH}/variance`, label: "Adjustment" },
   { to: `${INVENTORY_PATH}/internal-transfer`, label: "Internal Transfer" },
   { to: `${INVENTORY_PATH}/settings`, label: "Settings" },
 ];

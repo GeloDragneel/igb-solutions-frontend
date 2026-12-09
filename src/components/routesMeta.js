@@ -236,7 +236,7 @@ export const EXPENSE_TABS = [
 export const INVENTORY_TABS = [
   { to: "/task/inventory", label: "Receive Inventory", end: true },
   { to: "/task/inventory/stocks", label: "Stocks" },
-  { to: "/task/inventory/variance", label: "Variance" },
+  { to: "/task/inventory/variance", label: "Adjustment" },
   { to: "/task/inventory/adjustment", label: "Adjustment" },
   { to: "/task/inventory/internal-transfer", label: "Internal Transfer" },
 ];
