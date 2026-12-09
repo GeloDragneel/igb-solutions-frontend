@@ -1,0 +1,30 @@
+/* Inventory → Stocks → Received / Purchased / Sold popup: rows and numbers open the document */
+.stk-row {
+    cursor: pointer;
+}
+
+.stk-row:hover td {
+    background: rgba(37, 99, 235, .06);
+}
+
+.stk-doc {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--primary, #2563eb);
+    font: inherit;
+    text-decoration: underline;
+    cursor: pointer;
+}
+
+.stk-doc.is-muted {
+    color: var(--muted, #64748b);
+}
+
+.stk-doc:hover {
+    color: #1d4ed8;
+}
+
+[data-theme="dark"] .stk-row:hover td {
+    background: rgba(96, 165, 250, .1);
+}

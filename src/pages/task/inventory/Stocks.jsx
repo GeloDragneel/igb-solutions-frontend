@@ -7,7 +7,9 @@ import ConfirmDialog from "../../../components/ConfirmDialog";
 import SearchSelect from "../../../components/SearchSelect";
 import { useToast } from "../../../components/Toast";
 import { useAuth, apiFetch } from "../../../context/AuthContext";
+import { useLocation, useNavigate } from "react-router-dom";
 import { INVENTORY_TABS } from "./inventoryMeta";
+import "./StocksDetails.css";
 
 // Task → Inventory → Stocks (old Inventory_And_Services/Inventory.php)
 // Ledger per item: Beg. Inventory · Delivery · Sold · Adjustment · End. Inventory, by day or month
@@ -287,8 +289,28 @@ function ItemPicker({ items, value, onChange }) {
   );
 }
 
+/* the page of each document in the popup (same routes as the General Ledger links) */
+const enc = (v) => encodeURIComponent(String(v || ""));
+const isPo = (v) => /^PO-/i.test(String(v || ""));
+const isGrn = (v) => /^GRN-/i.test(String(v || ""));
+function docLinks(type, r) {
+  if (type === "sold") return { main: r.reference ? `/task/sales/${enc(r.reference)}` : null, ref: r.reference ? `/task/sales/${enc(r.reference)}` : null, doc: null };
+  if (r.source === "Purchases" || type === "purchased") {
+    const inv = r.document || r.reference;
+    return { main: inv ? `/task/purchases/${enc(inv)}` : null, ref: inv ? `/task/purchases/${enc(inv)}` : null, doc: inv ? `/task/purchases/${enc(inv)}` : null };
+  }
+  // Receive Inventory: Document = GRN no. · Reference = the PO it came from (or the GRN when there is no PO)
+  const grn = r.document || (isGrn(r.reference) ? r.reference : null);
+  const ref = isPo(r.reference) ? `/task/purchases/purchase-orders/${enc(r.reference)}` : grn ? `/task/inventory/receive/${enc(grn)}` : null;
+  return { main: grn ? `/task/inventory/receive/${enc(grn)}` : ref, ref, doc: grn ? `/task/inventory/receive/${enc(grn)}` : null };
+}
+
 /* ---------- Delivery / Sold / Adjustment popup (old modal_PopupDetails) ---------- */
 function DetailsModal({ itemId, itemName, mode, type, periodKey: k, label, onClose, onEdit, onDeleted }) {
+  const navigate = useNavigate();
+  const location = useLocation();
+  // open the document's page; Close / Back there comes back to Stocks
+  const open = (to) => { if (!to) return; onClose(); navigate(to, { state: { from: location.pathname } }); };
   const [rows, setRows] = useState(null);
   const [error, setError] = useState("");
   const [toDelete, setToDelete] = useState(null);
@@ -316,6 +338,7 @@ function DetailsModal({ itemId, itemName, mode, type, periodKey: k, label, onClo
   return (
     <Modal title={`${title} · ${itemName ? itemName + " · " : ""}${label}`} onClose={onClose} size="lg">
       {error && <div className="alert-error" role="alert">{error}</div>}
+      {!isAdj && rows?.length > 0 && <p className="muted small" style={{ margin: "0 0 8px" }}>Click a row (or a number) to open the document.</p>}
       <div className="table-scroll">
         <table className="table">
           <thead>
@@ -332,22 +355,29 @@ function DetailsModal({ itemId, itemName, mode, type, periodKey: k, label, onClo
           <tbody>
             {!rows && !error && <tr><td colSpan={7}><span className="sk sk-cell" style={{ width: "60%" }} /></td></tr>}
             {rows?.length === 0 && <tr><td colSpan={7} className="empty">Nothing here.</td></tr>}
-            {rows?.map((r) => (
-              <tr key={r.id}>
-                <td>{r.date}</td>
-                <td className="ta-right mono">{n2(r.qty)}</td>
-                {!isAdj && <td className="ta-right mono">{n2(r.price)}</td>}
-                {!isAdj && <td className="ta-right mono">{n2(r.total)}</td>}
-                <td className="mono">{r.reference || "—"}</td>
-                {isIn && <td className="mono muted">{r.document && r.document !== r.reference ? r.document : "—"}</td>}
-                {isAdj && (
-                  <td className="ta-right" style={{ whiteSpace: "nowrap" }}>
-                    <button className="btn btn-sm" onClick={() => onEdit(r)}>Edit</button>{" "}
-                    <button className="btn btn-sm btn-danger" onClick={() => setToDelete(r)}>Delete</button>
-                  </td>
-                )}
-              </tr>
-            ))}
+            {rows?.map((r) => {
+              const lk = isAdj ? {} : docLinks(type, r);
+              const link = (to, text, extra = "") => (to
+                ? <button type="button" className={`stk-doc ${extra}`} onClick={(e) => { e.stopPropagation(); open(to); }} title="Open">{text}</button>
+                : (text || "—"));
+              return (
+                <tr key={`${r.source || type}-${r.id}`} className={lk.main ? "stk-row" : undefined}
+                  onClick={lk.main ? () => open(lk.main) : undefined} title={lk.main ? "Click to open" : undefined}>
+                  <td>{r.date}</td>
+                  <td className="ta-right mono">{n2(r.qty)}</td>
+                  {!isAdj && <td className="ta-right mono">{n2(r.price)}</td>}
+                  {!isAdj && <td className="ta-right mono">{n2(r.total)}</td>}
+                  <td className="mono">{isAdj ? (r.reference || "—") : link(lk.ref, r.reference)}</td>
+                  {isIn && <td className="mono">{r.document && r.document !== r.reference ? link(lk.doc, r.document, "is-muted") : "—"}</td>}
+                  {isAdj && (
+                    <td className="ta-right" style={{ whiteSpace: "nowrap" }}>
+                      <button className="btn btn-sm" onClick={() => onEdit(r)}>Edit</button>{" "}
+                      <button className="btn btn-sm btn-danger" onClick={() => setToDelete(r)}>Delete</button>
+                    </td>
+                  )}
+                </tr>
+              );
+            })}
           </tbody>
           {rows?.length > 0 && (
             <tfoot>
