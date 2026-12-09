@@ -20,7 +20,12 @@ const monthStart = () => today().slice(0, 8) + "01";
 const thisMonth = () => today().slice(0, 7);
 const lastDayOf = (ym) => { const [y, m] = ym.split("-").map(Number); return ymd(new Date(Date.UTC(y, m, 0))); };
 
-const SUB_COLS = [["beginning", "Beg."], ["delivery", "Delivery"], ["sold", "Sold"], ["adjustment", "Adj."], ["ending", "End."]];
+// stock in has 2 ways: PO → Receive Inventory ("received") and Purchases ("purchased", direct buy); delivery = both
+const SUB_COLS = [["beginning", "Beg."], ["received", "Received (PO)"], ["purchased", "Purchased"], ["sold", "Sold"], ["adjustment", "Adj."], ["ending", "End."]];
+const NC = SUB_COLS.length;
+const CLICKABLE = ["received", "purchased", "sold", "adjustment"];
+// older backend without the split → everything in "Received"
+const rowVal = (r, k) => (k === "received" && r?.received === undefined ? r?.delivery : r?.[k]);
 const GROUP_LINE = "2px solid var(--border, #d1d5db)";
 const ALT_BG = "rgba(127,127,127,.05)";
 const ALT_BG_SOLID = "var(--card-alt, #f7f7f8)";
@@ -90,14 +95,14 @@ export default function Stocks() {
     const base = items[0]?.rows || [];
     return onlyAdj ? base.filter((d) => byKey.some((m) => (m[d.key]?.adjustment || 0) !== 0)) : base;
   }, [items, byKey, onlyAdj]);
-  const colTotal = (i, k) => dates.reduce((n, d) => n + Number(byKey[i][d.key]?.[k] || 0), 0);
+  const colTotal = (i, k) => dates.reduce((n, d) => n + Number(rowVal(byKey[i][d.key], k) || 0), 0);
 
   const openAdd = () => setAdjust({ id: null, transaction_date: today(), declared_month: thisMonth(), item_id: itemIds[0] || "", qty: "", reason_id: "" });
 
   const cell = (it, r, k) =>
-    Number(r[k] || 0) !== 0
-      ? <button type="button" style={linkStyle} onClick={() => setDetails({ itemId: it.item_id, itemName: it.description, type: k, periodKey: r.key, label: r.label })}>{n2(r[k])}</button>
-      : n2(r[k]);
+    Number(rowVal(r, k) || 0) !== 0
+      ? <button type="button" style={linkStyle} onClick={() => setDetails({ itemId: it.item_id, itemName: it.description, type: k, periodKey: r.key, label: r.label })}>{n2(rowVal(r, k))}</button>
+      : n2(rowVal(r, k));
 
   return (
     <>
@@ -134,12 +139,12 @@ export default function Stocks() {
 
       <section className="card table-card">
         <div className="table-scroll scroll-body" style={{ maxHeight: "calc(100vh - 330px)", overflow: "auto" }}>
-          <table className="table stocks-pivot" style={{ minWidth: 150 + Math.max(items.length, 1) * 5 * 115, borderCollapse: "separate", borderSpacing: 0 }}>
+          <table className="table stocks-pivot" style={{ minWidth: 150 + Math.max(items.length, 1) * NC * 115, borderCollapse: "separate", borderSpacing: 0 }}>
             <thead>
               <tr>
                 <th rowSpan={2} style={STICKY_HEAD}>Date</th>
                 {items.map((it, i) => (
-                  <th key={it.item_id} colSpan={5} className="ta-center" title={it.item_code}
+                  <th key={it.item_id} colSpan={NC} className="ta-center" title={it.item_code}
                     style={{ ...TOP, borderLeft: GROUP_LINE, background: i % 2 ? ALT_BG : "var(--card, #fff)" }}>
                     <span style={{ display: "block", maxWidth: 520, margin: "0 auto", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                       {it.description}
@@ -159,11 +164,11 @@ export default function Stocks() {
             <tbody>
               {loading && Array.from({ length: 8 }).map((_, r) => (
                 <tr key={r}><td style={STICKY_CELL}><span className="sk sk-cell" style={{ width: 80 }} /></td>
-                  {Array.from({ length: Math.max(items.length, 1) * 5 }).map((__, c) => <td key={c}><span className="sk sk-cell" style={{ width: "60%" }} /></td>)}
+                  {Array.from({ length: Math.max(items.length, 1) * NC }).map((__, c) => <td key={c}><span className="sk sk-cell" style={{ width: "60%" }} /></td>)}
                 </tr>
               ))}
               {!loading && dates.length === 0 && (
-                <tr><td colSpan={1 + items.length * 5} className="empty">{itemIds.length ? "No inventory ledger for the selected items and dates." : "Select one or more items."}</td></tr>
+                <tr><td colSpan={1 + items.length * NC} className="empty">{itemIds.length ? "No inventory ledger for the selected items and dates." : "Select one or more items."}</td></tr>
               )}
               {!loading && dates.map((d) => (
                 <tr key={d.key}>
@@ -173,7 +178,7 @@ export default function Stocks() {
                     return SUB_COLS.map(([k], j) => (
                       <td key={`${it.item_id}-${k}`} className={`ta-right mono${k === "ending" ? " strong" : ""}`}
                         style={{ borderLeft: j === 0 ? GROUP_LINE : undefined, background: i % 2 ? ALT_BG : undefined }}>
-                        {["delivery", "sold", "adjustment"].includes(k) ? cell(it, { ...r, key: d.key, label: d.label }, k) : n2(r[k])}
+                        {CLICKABLE.includes(k) ? cell(it, { ...r, key: d.key, label: d.label }, k) : n2(r[k])}
                       </td>
                     ));
                   })}
@@ -288,14 +293,18 @@ function DetailsModal({ itemId, itemName, mode, type, periodKey: k, label, onClo
   const [error, setError] = useState("");
   const [toDelete, setToDelete] = useState(null);
 
+  // Received (PO) / Purchased = the delivery list (both ways), only that source
+  const isIn = type === "received" || type === "purchased" || type === "delivery";
   useEffect(() => {
-    apiFetch(`${API}/details?item_id=${itemId}&key=${k}&mode=${mode}&type=${type}`)
-      .then(setRows)
+    const apiType = isIn ? "delivery" : type;
+    const want = type === "received" ? "Receive Inventory" : type === "purchased" ? "Purchases" : null;
+    apiFetch(`${API}/details?item_id=${itemId}&key=${k}&mode=${mode}&type=${apiType}`)
+      .then((list) => setRows((list || []).filter((r) => !want || !r.source || r.source === want)))
       .catch((e) => setError(e.message || "Couldn't load."));
-  }, [itemId, k, mode, type]);
+  }, [itemId, k, mode, type, isIn]);
 
   const isAdj = type === "adjustment";
-  const title = { delivery: "Delivery", sold: "Sold", adjustment: "Adjustment" }[type];
+  const title = { delivery: "Delivery", received: "Received (PO → Receive Inventory)", purchased: "Purchased (Purchases)", sold: "Sold", adjustment: "Adjustment" }[type];
   const totalQty = (rows || []).reduce((n, r) => n + Number(r.qty || 0), 0);
   const totalAmt = (rows || []).reduce((n, r) => n + Number(r.total || 0), 0);
 
@@ -316,12 +325,13 @@ function DetailsModal({ itemId, itemName, mode, type, periodKey: k, label, onClo
               {!isAdj && <th className="ta-right">Price</th>}
               {!isAdj && <th className="ta-right">Total</th>}
               <th>{isAdj ? "Reason" : "Reference"}</th>
+              {isIn && <th>Document</th>}
               {isAdj && <th />}
             </tr>
           </thead>
           <tbody>
-            {!rows && !error && <tr><td colSpan={6}><span className="sk sk-cell" style={{ width: "60%" }} /></td></tr>}
-            {rows?.length === 0 && <tr><td colSpan={6} className="empty">Nothing here.</td></tr>}
+            {!rows && !error && <tr><td colSpan={7}><span className="sk sk-cell" style={{ width: "60%" }} /></td></tr>}
+            {rows?.length === 0 && <tr><td colSpan={7} className="empty">Nothing here.</td></tr>}
             {rows?.map((r) => (
               <tr key={r.id}>
                 <td>{r.date}</td>
@@ -329,6 +339,7 @@ function DetailsModal({ itemId, itemName, mode, type, periodKey: k, label, onClo
                 {!isAdj && <td className="ta-right mono">{n2(r.price)}</td>}
                 {!isAdj && <td className="ta-right mono">{n2(r.total)}</td>}
                 <td className="mono">{r.reference || "—"}</td>
+                {isIn && <td className="mono muted">{r.document && r.document !== r.reference ? r.document : "—"}</td>}
                 {isAdj && (
                   <td className="ta-right" style={{ whiteSpace: "nowrap" }}>
                     <button className="btn btn-sm" onClick={() => onEdit(r)}>Edit</button>{" "}
@@ -346,6 +357,7 @@ function DetailsModal({ itemId, itemName, mode, type, periodKey: k, label, onClo
                 {!isAdj && <td />}
                 {!isAdj && <td className="ta-right mono strong">{n2(totalAmt)}</td>}
                 <td />
+                {isIn && <td />}
                 {isAdj && <td />}
               </tr>
             </tfoot>
