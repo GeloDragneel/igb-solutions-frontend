@@ -68,9 +68,14 @@ const manualRow = (type, months) => ({
     uid: newUid(), type, manual: true, code: "", label: "", values: zeroValues(months), refs: {}, total: 0, adjustment: 0, nonvat: 0,
 });
 
+// stock bought is booked on the item's Inventory account (1xxxx) → in Cost of Sales it is a PURCHASE, so show it as "Purchases - <item>"
+const purchaseLabel = (x) => (String(x.code || "").startsWith("1")
+    ? `Purchases - ${String(x.label || "").replace(/^\s*inventor(y|ies)\s*[-–—:]?\s*/i, "") || x.code}`
+    : x.label);
+
 export const fromApi = (r) => ({
     sales: r.sales.map((x) => ({ ...x, uid: newUid() })),
-    purchases: r.purchases.map((x) => ({ ...x, uid: newUid() })),
+    purchases: r.purchases.map((x) => ({ ...x, label: purchaseLabel(x), uid: newUid() })),
     costs: (r.costs || []).map((x) => ({ ...x, uid: newUid() })),            // cost of Stock Items sold (read only)
     expenses: r.expenses.map((x) => ({ ...x, uid: newUid() })),
     beg: { total: r.beginning, adjustment: 0 },
@@ -508,8 +513,8 @@ export default function IncomeTaxSummary({ embedded = false, userIds = "", from:
         calcLine("row", "Merchandise Inventory, Beginning", c.inv.beg);
         st.purchases.filter(keep).forEach(rowLine);
         calcLine("row", "Total cost of goods available for sale", c.cogas);
-        (st.costs || []).forEach((r) => line("row", `Less: ${r.label}`, r.values, r.total, null, r.total));
-        calcLine("row", "Merchandise Inventory, Ending", c.inv.end);
+        // (st.costs || []).forEach((r) => line("row", `Less: ${r.label}`, r.values, r.total, null, r.total));   hidden, same as on screen
+        calcLine("row", "Less: Merchandise Inventory, Ending", c.inv.end);
         calcLine("bold", "TOTAL COST OF GOODS SOLD", c.totalCOGS);
         calcLine("bold", "GROSS AMOUNT", c.gross);
         calcLine("row", "Gross Profit Rate", c.gpr, true);
@@ -716,8 +721,8 @@ export default function IncomeTaxSummary({ embedded = false, userIds = "", from:
                                     {invRow("beg", "Merchandise Inventory, Beginning", c.inv.beg, true)}
                                     {st.purchases.map((r) => drillRow("purchases", r))}
                                     {calcRow("cogas", "Total cost of goods available for sale", c.cogas)}
-                                    {(st.costs || []).map(costRow)}
-                                    {invRow("end", "Merchandise Inventory, Ending", c.inv.end, false)}
+                                    {/* {(st.costs || []).map(costRow)}  hidden: Cost of Sales = Beginning + Purchases − Ending (the item costs are inside the Ending) */}
+                                    {invRow("end", "Less: Merchandise Inventory, Ending", c.inv.end, false)}
                                     {calcRow("cogs", "TOTAL COST OF GOODS SOLD", c.totalCOGS, { bold: true })}
                                     {gap("g1")}
                                     {calcRow("gross", "GROSS AMOUNT", c.gross, { bold: true })}
