@@ -3,7 +3,7 @@ import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import SearchSelect from "../components/SearchSelect";
 import ConfirmDialog from "../components/ConfirmDialog";
 import Modal from "../components/Modal";
-import { apiFetch, apiForm } from "../context/AuthContext";
+import { apiFetch } from "../context/AuthContext";
 import { IdFile, DocViewer, shrinkImage, MAX_UPLOAD, scanFile } from "./SettingsDocs";
 import "./ValidIdsPanel.css";
 
@@ -22,15 +22,9 @@ export const DOC_TYPES = [
     "CDA CERTIFICATE", "CERT. OF TAX EXCEPTION", "DTI CERTIFICATION", "GIS FORM", "PCAB", "PHILGEPS", "SEC CERTIFICATE", "TAX CLEARANCE",
 ];
 
-export default function ValidIdsPanel({ ids, setIds, docs, setDocs, notify, openAdd, onOpened }) {
+export default function ValidIdsPanel({ ids, setIds, docs, setDocs, notify }) {
     const [show, setShow] = useState("all");          // all | missing
     const [pop, setPop] = useState(null);             // null | {} (new) | the ID row (edit)
-    // opened from another page (e.g. "Upload COR") → Add document with that Document Type
-    useEffect(() => {
-        if (!openAdd) return;
-        setPop({ mode: "doc", institution: openAdd });
-        onOpened?.();
-    }, [openAdd]); // eslint-disable-line react-hooks/exhaustive-deps
     const [del, setDel] = useState(null);
 
     const docOf = (v) => docs.find((d) => d.doc_type === "valid_id" && Number(d.valid_id_id) === Number(v.id));
@@ -58,8 +52,8 @@ export default function ValidIdsPanel({ ids, setIds, docs, setDocs, notify, open
         <div className="vi-tr vi-th" role="row">
             <span role="columnheader">Copy</span>
             <span role="columnheader">Number</span>
-            <span role="columnheader">Issued</span>
-            <span role="columnheader">Valid until</span>
+            {/* <span role="columnheader">Issued</span>
+            <span role="columnheader">Valid until</span>  (hidden) */}
             <span role="columnheader">File</span>
             <span role="columnheader" className="vi-sr">Actions</span>
         </div>
@@ -77,12 +71,14 @@ export default function ValidIdsPanel({ ids, setIds, docs, setDocs, notify, open
                     {isBir(v.institution) && <span className="vi-inst is-bir">BIR TIN</span>}
                     <span className="vi-num mono">{v.id_num}</span>
                 </span>
-                <span role="cell" className="vi-td-date" data-label="Issued">{doc?.issued_at ? fmtDate(doc.issued_at) : <i className="vi-none">—</i>}</span>
+                {/* Issued / Valid until columns hidden
+                <span role="cell" className="vi-td-date" data-label="Issued">{ doc?.issued_at ? fmtDate(doc.issued_at) : <i className="vi-none">—</i>}</span>
                 <span role="cell" className="vi-td-date" data-label="Valid until">
-                    {doc?.expires_at
+                    { doc?.expires_at
                         ? <>{fmtDate(doc.expires_at)}<i className={`vi-exp ${left < 0 ? "is-bad" : left <= 30 ? "is-warn" : ""}`}>{left < 0 ? "Expired" : left <= 30 ? `${left} day(s) left` : "Valid"}</i></>
                         : <i className="vi-none">—</i>}
                 </span>
+                */}
                 <span role="cell" className="vi-td-file">
                     {!doc && <span className="vi-state">No file yet</span>}
                     <IdFile validId={v} docs={docs} setDocs={setDocs} notify={notify} />
@@ -151,7 +147,7 @@ export default function ValidIdsPanel({ ids, setIds, docs, setDocs, notify, open
             </section>
 
             {pop && (
-                <IdPopup row={pop.id ? pop : null} doc={pop.id ? docOf(pop) : null} mode={pop.mode || "doc"} used={ids} preset={pop.id ? null : pop.institution}
+                <IdPopup row={pop.id ? pop : null} doc={pop.id ? docOf(pop) : null} mode={pop.mode || "doc"} used={ids}
                     onClose={() => setPop(null)} notify={notify}
                     onSaved={(validIds, documents, msg) => { if (validIds) setIds(validIds); if (documents) setDocs(documents); setPop(null); notify(msg); }} />
             )}
@@ -199,10 +195,10 @@ function Thumb({ doc, onOpen, label }) {
 }
 
 /* ---------- Add / Edit popup: Upload → Type → ID number → Date issued → Valid until ---------- */
-function IdPopup({ row, doc, mode, used, preset, onClose, onSaved, notify }) {
+function IdPopup({ row, doc, mode, used, onClose, onSaved, notify }) {
     const [f, setF] = useState({
-        // TIN → "BIR" · document: the type asked for (preset) or the first type the client doesn't have yet
-        institution: row?.institution || preset || (mode === "tin" ? "BIR" : DOC_TYPES.find((x) => !used.some((v) => String(v.institution).toUpperCase() === x)) || DOC_TYPES[0]),
+        // TIN → "BIR" · document: the first type the client doesn't have yet
+        institution: row?.institution || (mode === "tin" ? "BIR" : DOC_TYPES.find((x) => !used.some((v) => String(v.institution).toUpperCase() === x)) || DOC_TYPES[0]),
         id_num: row ? fmtIdFor(row.institution, row.id_num) : "",
         issued_at: doc?.issued_at ? String(doc.issued_at).slice(0, 10) : "",
         expires_at: doc?.expires_at ? String(doc.expires_at).slice(0, 10) : "",
@@ -288,12 +284,7 @@ function IdPopup({ row, doc, mode, used, preset, onClose, onSaved, notify }) {
             setScan(e.message || "Couldn't read the file.");
         }
     };
-    const apiUpload = (url, fields, file) => {
-        const fd = new FormData();
-        Object.entries(fields || {}).forEach(([k, v]) => { if (v !== null && v !== undefined && v !== "") fd.append(k, v); });
-        fd.append("file", file, file.name);
-        return apiForm(url, fd);
-    };
+
     const save = async () => {
         const n = f.id_num.trim();
         if (!n) { notify("Enter the ID number.", "error"); return; }
@@ -366,22 +357,17 @@ function IdPopup({ row, doc, mode, used, preset, onClose, onSaved, notify }) {
                         placeholder={isBir(f.institution) ? "000-000-000" : "e.g. 2026-004512"} onChange={(e) => set({ id_num: fmtIdFor(f.institution, e.target.value) })}
                         onKeyDown={(e) => { if (e.key === "Enter") save(); }} />
                 </label>
-                {/* BIR TIN: no Date issued / Valid until */}
-                {mode !== "tin" && (
-                    <>
-                        <div className="vi-pop-2">
-                            <label className="field">
-                                <span className="field-label">Date issued</span>
-                                <input type="date" className="input" value={f.issued_at} disabled={!canDate} onChange={(e) => set({ issued_at: e.target.value })} />
-                            </label>
-                            <label className="field">
-                                <span className="field-label">Valid until</span>
-                                <input type="date" className="input" value={f.expires_at} disabled={!canDate} onChange={(e) => set({ expires_at: e.target.value })} />
-                            </label>
-                        </div>
-                        {!canDate && <p className="vi-hint">Upload the copy to save the dates with it.</p>}
-                    </>
-                )}
+                <div className="vi-pop-2">
+                    <label className="field">
+                        <span className="field-label">Date issued</span>
+                        <input type="date" className="input" value={f.issued_at} disabled={!canDate} onChange={(e) => set({ issued_at: e.target.value })} />
+                    </label>
+                    <label className="field">
+                        <span className="field-label">Valid until</span>
+                        <input type="date" className="input" value={f.expires_at} disabled={!canDate} onChange={(e) => set({ expires_at: e.target.value })} />
+                    </label>
+                </div>
+                {!canDate && <p className="vi-hint">Upload the copy to save the dates with it.</p>}
             </div>
         </Modal>
     );
