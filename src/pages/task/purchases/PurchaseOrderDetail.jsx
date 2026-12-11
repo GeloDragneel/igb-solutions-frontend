@@ -551,7 +551,7 @@ function InvoiceForm({ lookups, setLookups, data, onReload }) {
         setLine(i, {
             itemId: String(item.id),
             unitTypeId: item.unit_type_id,
-            price: Number(item.price) || 0,
+            price: 0,
             accountCode,
             taxTypeId: itemTaxId(item), // default = the item's Tax Type
             vatType: vatTypeForAccount(accountCode, vatTypeOf(item.tax_type)),

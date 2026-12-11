@@ -114,7 +114,7 @@ export default function Products() {
     { key: "item_code", label: "Item ID", render: (r) => <span className="mono strong">{r.item_code}</span> },
     { key: "description", label: "Description", render: (r) => <span className="cell-trunc" style={{ maxWidth: 320 }} title={r.description}>{r.description}</span> },
     { key: "item_class", label: "Item Class", render: (r) => r.item_class || "—" },
-    { key: "price", label: "Price", align: "right", value: (r) => r.price, render: (r) => <span className="mono">{num(r.price, 4)}</span> },
+    { key: "price", label: "Selling Price", align: "right", value: (r) => r.price, render: (r) => <span className="mono">{num(r.price, 4)}</span> },
     { key: "last_unit_cost", label: "Last Unit Cost", align: "right", value: (r) => r.last_unit_cost, render: (r) => <span className="mono">{num(r.last_unit_cost, 4)}</span> },
     { key: "tax_type", label: "Tax Type", render: (r) => r.tax_type || "—" },
   ];
@@ -754,7 +754,7 @@ export function ProductForm({ record, opts: optsProp, accounts, defaultName = ""
                     <th className="pu-num">#</th>
                     <th>Unit</th>
                     <th className="ta-right">Value</th>
-                    <th className="ta-right">Price</th>
+                    <th className="ta-right">Selling Price</th>
                     <th />
                   </tr>
                 </thead>

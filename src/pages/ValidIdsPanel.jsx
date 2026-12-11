@@ -111,13 +111,13 @@ export default function ValidIdsPanel({ ids, setIds, docs, setDocs, notify }) {
             </header>
 
             {/* BIR TIN – on its own */}
-            <section className="vi-sec" aria-label="BIR TIN">
+            <section className="vi-sec" aria-label="BIR TIN ID CARD">
                 <div className="vi-sec-head">
-                    <h3>BIR TIN</h3>
+                    <h3>BIR TIN ID CARD</h3>
                     <button type="button" className="btn btn-primary btn-sm" onClick={() => setPop({ mode: "tin" })}>＋ Add TIN</button>
                 </div>
                 {tins.length ? (
-                    <div className="vi-table" role="table" aria-label="BIR TIN">{head}{tins.map(row)}</div>
+                    <div className="vi-table" role="table" aria-label="BIR TIN ID CARD">{head}{tins.map(row)}</div>
                 ) : (
                     <div className="vi-empty is-small">{show === "missing" ? <b>The TIN has its file.</b> : <><b>No TIN yet</b><span>Add the client's BIR TIN (000-000-000) with a copy of the TIN ID.</span></>}</div>
                 )}

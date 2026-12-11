@@ -178,7 +178,7 @@ const GRID_COLS = [
     { key: "accountCode", label: "Purchase Account", width: "13%", type: "select", required: true },
     { key: "taxTypeId", label: "Tax Type", width: "9%", type: "tax" },
     { key: "qty", label: "Qty", width: "5%", type: "num" },
-    { key: "price", label: "Price", width: "8%", type: "num", required: true },
+    { key: "price", label: "Cost / Unit", width: "8%", type: "num", required: true },
     { key: "total", label: "Total", width: "8%", type: "calc" },
     { key: "discount", label: "Discount", width: "7%", type: "num" },
     { key: "outputVat", label: "Input VAT", width: "7%", type: "calc" },
@@ -563,9 +563,9 @@ function InvoiceForm({ lookups, setLookups, data, onReload }) {
         setLine(i, {
             itemId: String(item.id),
             unitTypeId: item.unit_type_id,
-            price: Number(item.price) || 0,
+            price: 0,
             accountCode,
-            taxTypeId: itemTaxId(item),                       // default = the item's Tax Type
+            taxTypeId: itemTaxId(item), // default = the item's Tax Type
             vatType: vatTypeForAccount(accountCode, item),
         });
     };
@@ -2179,7 +2179,7 @@ export function TicketViewModal({ ticketNo, onClose }) {
                                         <th>Item</th>
                                         <th>Purchase Account</th>
                                         <th className="ta-right">Qty</th>
-                                        <th className="ta-right">Price</th>
+                                        <th className="ta-right">Cost</th>
                                         <th className="ta-right">Total</th>
                                         <th className="ta-right">Discount</th>
                                         <th className="ta-right">Input VAT</th>
