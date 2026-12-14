@@ -13,6 +13,19 @@ import Icon from "../../components/Icons";
 import Form2307Modal from "../../components/invoice/Form2307Modal";
 import InvoiceLogsModal from "../../components/invoice/InvoiceLogsModal";
 import Copyable from "../../components/CopyCell";
+import PageTour, { useTour, byText } from "../../components/PageTour";
+
+// Sales list tour (parts that are not on the screen are skipped)
+const SALES_TOUR = [
+  { target: byText('[data-tour="sales-top"] a', "Invoice"), title: "Sales tabs", text: "Invoice is the list of posted sales. Sales Order and Scanned Receipts are on the next tabs." },
+  { target: '[data-tour="sales-top"] input', title: "Search", text: "Type a customer, a generated no (invoice no) or a document no. The search stays when you come back to this page." },
+  { target: byText('[data-tour="sales-top"] button', "Refresh"), title: "Refresh", text: "Loads the list again from the server (after someone else added or changed a sale)." },
+  { target: byText('[data-tour="sales-top"] button', "Add Sale"), title: "Add Sale", text: "Opens a new sales invoice. The customer, items, VAT and totals are filled in there." },
+  { target: '[data-tour="sales-table"] thead', title: "Columns", text: "Click a column name to sort. Status shows PAID, PARTIAL or UNPAID; a small ticket icon next to the no means a pending ticket." },
+  { target: '[data-tour="sales-table"] tbody tr', title: "Open a sale", text: "Click a row to open the invoice. Inside it, < and > go to the next and previous sale of this list." },
+  { target: () => document.querySelector('[data-tour="sales-table"] tbody tr td:last-child button'), title: "More for each sale", text: "The ⋮ menu has the Journal (debit / credit), the 2307 and the Logs (who added, changed or voided it)." },
+  { target: () => document.querySelector('[data-tour="sales-table"] .table-foot, [data-tour="sales-table"] .pager, [data-tour="sales-table"] footer'), title: "Pages and Export", text: "Choose how many rows to show, move between pages, or Export CSV to download the whole list." },
+];
 // search text kept per browser tab: survives refresh (F5), going back to the list and switching tabs
 const SEARCH_KEY = "sales.search";
 const readSearch = () => { try { return sessionStorage.getItem(SEARCH_KEY) || ""; } catch { return ""; } };
@@ -83,6 +96,8 @@ export default function Sales() {
     match: (r, t) => [r.customer_name, r.invoice_no, r.document_no, r.status, r.account].join(" ").toLowerCase().includes(t),
   });
   const { rows, loading, loadedOnce, error, refresh } = list;
+  // starts by itself every time the page loads (after the list is in, so the rows are part of it) · the Tour button shows it again
+  const tour = useTour("sales-list", { auto: loadedOnce });
 
   const columns = [
     { key: "customer_name", label: "Customer Name", render: (r) => <Copyable text={r.customer_name}><Trunc text={r.customer_name} className="strong" max={240} /></Copyable> },
@@ -129,20 +144,23 @@ export default function Sales() {
   ];
 
   const actions = [
+    { label: "Tour", onClick: tour.start },
     { label: loading ? "Loading…" : "Refresh", icon: "refresh", onClick: refresh, disabled: loading },
     { label: "Add Sale", icon: "plus", variant: "primary", onClick: () => navigate("/task/sales/new") },
   ];
 
   return (
     <>
-      <SearchCard
-        query={query}
-        setQuery={setQuery}
-        placeholder="Search customer, invoice or document no..."
-        navTabs={SALES_TABS}
-        actions={actions}
-        sticky
-      />
+      <div data-tour="sales-top">
+        <SearchCard
+          query={query}
+          setQuery={setQuery}
+          placeholder="Search customer, invoice or document no..."
+          navTabs={SALES_TABS}
+          actions={actions}
+          sticky
+        />
+      </div>
 
       {error && (
         <div className="alert-error" role="alert">
@@ -153,7 +171,7 @@ export default function Sales() {
       {loading && !loadedOnce ? (
         <SalesTableSkeleton columns={columns} bodyHeight={TABLE_HEIGHT} />
       ) : (
-        <div className="sales-table">
+        <div className="sales-table" data-tour="sales-table">
           <ServerDataTable
             bodyHeight={TABLE_HEIGHT}
             columns={columns}
@@ -180,6 +198,7 @@ export default function Sales() {
       {ticketFor && <TicketViewModal ticketNo={ticketFor} onClose={() => setTicketFor(null)} />}
       {form2307For && <Form2307Modal type="sales" invoiceNo={form2307For} onClose={() => setForm2307For(null)} />}
       {logsFor && <InvoiceLogsModal type="sales" invoiceNo={logsFor} onClose={() => setLogsFor(null)} />}
+      <PageTour open={tour.open} onClose={tour.close} steps={SALES_TOUR} />
     </>
   );
 }

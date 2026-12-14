@@ -6,6 +6,16 @@ import Modal, { Field } from "../../components/Modal";
 import ConfirmDialog from "../../components/ConfirmDialog";
 import { useToast } from "../../components/Toast";
 import { useAuth, apiFetch } from "../../context/AuthContext";
+import PageTour, { useTour, byText } from "../../components/PageTour";
+
+// Import / Export Engagement tour (parts that are not on the screen are skipped)
+const engTour = (label, usedIn) => [
+  { target: '[data-tour="eng-top"] input', title: "Search", text: `Type a ${label.toLowerCase()} name, address or TIN.` },
+  { target: byText('[data-tour="eng-top"] button', "Refresh"), title: "Refresh", text: "Loads the list again from the server." },
+  { target: byText('[data-tour="eng-top"] button', `Add ${label}`), title: `Add ${label}`, text: `Name, address and TIN of the ${label.toLowerCase()}. It is picked on ${usedIn}s.` },
+  { target: '[data-tour="eng-table"] thead', title: "Columns", text: `"Used in ${usedIn}s" counts where the ${label.toLowerCase()} is used; one that is used can't be deleted.` },
+  { target: '[data-tour="eng-table"] tbody tr', title: "Edit", text: "Click a row to edit it. The ⋮ menu has Edit and Delete." },
+];
 
 const TABLE_HEIGHT = "calc(100vh - 330px)";
 const EMPTY = { id: null, name: "", address: "", tin: "" };
@@ -35,6 +45,10 @@ export default function EngagementList({ type, label, title, usedIn }) {
   const [formError, setFormError] = useState("");
   const [saving, setSaving] = useState(false);
   const [toDelete, setToDelete] = useState(null);
+  const [loadedOnce, setLoadedOnce] = useState(false);
+  // starts on load (after the list is in) · skipped / closed → not again for 1 day · the Tour button shows it again
+  const tour = useTour(`setup-${type}-engagement`, { auto: loadedOnce });
+  const tourSteps = useMemo(() => engTour(label, usedIn), [label, usedIn]);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -46,6 +60,7 @@ export default function EngagementList({ type, label, title, usedIn }) {
       setRows([]);
     } finally {
       setLoading(false);
+      setLoadedOnce(true);
     }
   }, [API, label]);
 
@@ -99,20 +114,23 @@ export default function EngagementList({ type, label, title, usedIn }) {
 
   return (
     <>
-      <SearchCard
-        query={query}
-        setQuery={setQuery}
-        placeholder={`Search ${label.toLowerCase()} name, address or TIN...`}
-        actions={[
-          { label: loading ? "Loading…" : "Refresh", icon: "refresh", onClick: load, disabled: loading },
-          { label: `Add ${label}`, icon: "plus", variant: "primary", onClick: () => open(null) },
-        ]}
-        sticky
-      />
+      <div data-tour="eng-top" style={{ display: "contents" }}>
+        <SearchCard
+          query={query}
+          setQuery={setQuery}
+          placeholder={`Search ${label.toLowerCase()} name, address or TIN...`}
+          actions={[
+            { label: "Tour", onClick: tour.start },
+            { label: loading ? "Loading…" : "Refresh", icon: "refresh", onClick: load, disabled: loading },
+            { label: `Add ${label}`, icon: "plus", variant: "primary", onClick: () => open(null) },
+          ]}
+          sticky
+        />
+      </div>
 
       {error && <div className="alert-error" role="alert">{error} <button className="btn btn-sm" onClick={load}>Try again</button></div>}
 
-      <div className="sales-table">
+      <div className="sales-table" data-tour="eng-table">
         <DataTable
           bodyHeight={TABLE_HEIGHT}
           columns={columns}
@@ -128,6 +146,7 @@ export default function EngagementList({ type, label, title, usedIn }) {
         />
       </div>
 
+      <PageTour open={tour.open} onClose={tour.close} steps={tourSteps} />
       {form && (
         <Modal
           title={form.id ? `Edit ${label}` : `Add ${label}`}

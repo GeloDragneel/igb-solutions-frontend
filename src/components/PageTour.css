@@ -1,0 +1,128 @@
+/* PageTour: dim the page, light up one part, explain it in a bubble */
+.ptour {
+    position: fixed;
+    inset: 0;
+    z-index: 3000;
+    pointer-events: none;
+}
+
+.ptour-block {
+    position: fixed;
+    inset: 0;
+    pointer-events: auto;
+    background: transparent;
+}
+
+/* clicks on the page are blocked while touring */
+.ptour-dim {
+    position: fixed;
+    inset: 0;
+    background: rgba(15, 23, 42, .55);
+}
+
+.ptour-hole {
+    position: fixed;
+    border-radius: 12px;
+    pointer-events: none;
+    box-shadow: 0 0 0 9999px rgba(15, 23, 42, .5), 0 0 0 2px #3b82f6;
+    /* no glow, no movement */
+}
+
+.ptour-bubble {
+    position: fixed;
+    z-index: 3001;
+    width: min(340px, calc(100vw - 16px));
+    padding: 14px 16px 12px;
+    pointer-events: auto;
+    border-radius: 14px;
+    background: var(--card, #fff);
+    color: var(--ink, #0f172a);
+    box-shadow: 0 18px 48px rgba(15, 23, 42, .28), 0 2px 6px rgba(15, 23, 42, .12);
+}
+
+.ptour-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 4px;
+}
+
+.ptour-count {
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: rgba(37, 99, 235, .1);
+    color: #2563eb;
+    font-size: 11px;
+    font-weight: 800;
+}
+
+.ptour-x {
+    border: 0;
+    background: none;
+    color: var(--muted, #94a3b8);
+    font-size: 20px;
+    line-height: 1;
+    cursor: pointer;
+}
+
+.ptour-x:hover {
+    color: var(--ink, #0f172a);
+}
+
+.ptour-title {
+    margin: 2px 0 4px;
+    font-size: 15px;
+    font-weight: 800;
+}
+
+.ptour-text {
+    margin: 0;
+    font-size: 13px;
+    line-height: 1.5;
+    color: var(--muted, #475569);
+}
+
+.ptour-foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin-top: 12px;
+}
+
+.ptour-dots {
+    display: flex;
+    gap: 4px;
+    flex-wrap: wrap;
+}
+
+.ptour-dots span {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: #cbd5e1;
+}
+
+.ptour-dots span.is-done {
+    background: #93c5fd;
+}
+
+.ptour-dots span.is-on {
+    width: 16px;
+    border-radius: 999px;
+    background: #2563eb;
+}
+
+.ptour-btns {
+    display: flex;
+    gap: 6px;
+}
+
+[data-theme="dark"] .ptour-bubble {
+    background: #0f172a;
+    color: #e2e8f0;
+}
+
+[data-theme="dark"] .ptour-text {
+    color: #94a3b8;
+}

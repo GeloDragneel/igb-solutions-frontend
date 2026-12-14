@@ -9,6 +9,19 @@ import { useToast } from "../../../components/Toast";
 import { useAuth, apiFetch } from "../../../context/AuthContext";
 import { INVENTORY_TABS } from "./inventoryMeta";
 import "./StocksDetails.css";
+import ReportsTab from "./ReportsTab";
+import PageTour, { useTour, byText } from "../../../components/PageTour";
+
+// Stocks tour (parts that are not on the screen are skipped)
+const STOCKS_TOUR = [
+  { target: '[data-tour="stk-items"]', title: "Items", text: "Tick one or more items to see. Each item gets its own group of columns." },
+  { target: 'select[aria-label="View"]', title: "Daily or Monthly", text: "Show one row per day, or one row per month." },
+  { target: 'input[aria-label="Date From"]', title: "Dates", text: "Pick the From and To dates, then press Search." },
+  { target: byText('.stocks-bar button', "Search"), title: "Search", text: "Loads the stock ledger for the items and dates." },
+  { target: "table.stocks-pivot thead", title: "Columns", text: "Beg. + Received (PO → Receive Inventory) + Purchased (Purchases) − Sold ± Adj. = End. for each item." },
+  { target: "table.stocks-pivot tbody button", title: "See the documents", text: "Click a number to list the documents behind it. Click a row there to open the document in a popup." },
+  { target: "table.stocks-pivot tfoot", title: "Total", text: "Beg. is the stock at the start, End. at the end of the dates; the middle columns are the totals." },
+];
 
 // Task → Inventory → Stocks (old Inventory_And_Services/Inventory.php)
 // Ledger per item: Beg. Inventory · Delivery · Sold · Adjustment · End. Inventory, by day or month
@@ -53,6 +66,8 @@ export default function Stocks() {
   const [error, setError] = useState("");
   const [details, setDetails] = useState(null);   // { itemId, itemName, type, periodKey, label }
   const [adjust, setAdjust] = useState(null);     // adjustment being added / edited
+  // starts on load (after the ledger is in) · skipped / closed → not again for 1 day · the Tour button shows it again
+  const tour = useTour("inventory-stocks", { auto: !!data || !!error || (!!lk && !lk.items.length) });
 
   useEffect(() => {
     apiFetch(`${API}/lookups`)
@@ -115,13 +130,14 @@ export default function Stocks() {
           setQuery={() => { }}
           navTabs={INVENTORY_TABS}
           actions={[
+            { label: "Tour", onClick: tour.start },
             // { label: onlyAdj ? "Clear Adjustment" : "See Adjustment", icon: "filter", onClick: () => setOnlyAdj((v) => !v) },
             { label: loading ? "Loading…" : "Search", icon: "refresh", onClick: load, disabled: loading || !itemIds.length },
             // { label: "Add Adjustment", icon: "plus", variant: "primary", onClick: openAdd, disabled: !lk },
           ]}
           extra={
             <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
-              <ItemPicker items={lk?.items || []} value={itemIds} onChange={setItemIds} />
+              <div data-tour="stk-items"><ItemPicker items={lk?.items || []} value={itemIds} onChange={setItemIds} /></div>
               <select className="input" value={mode} onChange={(e) => changeMode(e.target.value)} aria-label="View" style={{ width: 120 }}>
                 <option value="DAY">Daily</option>
                 <option value="MONTH">Monthly</option>
@@ -135,6 +151,7 @@ export default function Stocks() {
         />
       </div>
 
+      <ReportsTab within=".stocks-bar" />
       {error && <div className="alert-error" role="alert">{error}</div>}
       {lk && !lk.items.length && <div className="alert-error" role="alert">No inventory items yet. Add items with Item Class = Inventory in Setup → Products.</div>}
 
@@ -212,6 +229,7 @@ export default function Stocks() {
           onDeleted={() => { setDetails(null); notify("Adjustment deleted"); load(); }}
         />
       )}
+      <PageTour open={tour.open} onClose={tour.close} steps={STOCKS_TOUR} />
       {adjust && (
         <AdjustmentModal
           initial={adjust}

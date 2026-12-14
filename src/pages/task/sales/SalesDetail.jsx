@@ -19,6 +19,19 @@ import { AccountForm } from "../../setup/ChartOfAccounts";
 import ReceiveMoneyModal from "../../../components/payments/ReceiveMoneyModal";
 import { isReceivableAccount } from "../../../components/payments/paymentUtils";
 import DuplicateDocModal from "../../../components/invoice/DuplicateDocModal";
+import PageTour, { useTour } from "../../../components/PageTour";
+
+// Sales invoice tour (parts that are not on the screen are skipped)
+const col = (n) => () => document.querySelectorAll(".inv-fields .inv-col")[n] || null;
+const INVOICE_TOUR = [
+    { target: ".inv-head", title: "The invoice", text: "NEW until it is saved, then SAVED. On a saved one, < and > go to the previous / next sale of the list you came from." },
+    { target: col(0), title: "Customer", text: "Pick the customer (type the name or TIN). The address, TIN and branch code fill in by themselves. Not in the list? Use + Add new in the dropdown." },
+    { target: col(1), title: "Date and currency", text: "The Invoice Date also sets the declared month. Change the currency and exchange rate only for foreign sales. Remarks are optional." },
+    { target: col(2), title: "Document details", text: "Document # is the no printed on your receipt / invoice (it is checked for duplicates). Pick the Document Type and the Cash / Bank / AR account, and attach the file." },
+    { target: ".inv-lines", title: "Items", text: "One row per item: pick the item, the unit, qty and price. VAT, net of VAT and the line total are worked out for you." },
+    { target: ".inv-summary", title: "Totals", text: "Sub Total, Output VAT and Total. Add the 2307 withholding with Apply ATC, and a PWD / Senior Citizen discount with Discount Type." },
+    { target: ".inv-actions", title: "Save", text: "SAVE (or UPDATE) records the sale. On a saved sale: Receive money, VOID, and Add New for the next one." },
+];
 
 /* =========================================================
    Helpers
@@ -228,6 +241,7 @@ export default function SalesDetail() {
    Form
    ========================================================= */
 function InvoiceForm({ lookups, setLookups, data, onReload, isOrder = false }) {
+    const tour = useTour(isOrder ? "sales-order-detail" : "sales-detail", { auto: true });
     const navigate = useNavigate();
     const location = useLocation();
     const notify = useToast();
@@ -888,6 +902,7 @@ function InvoiceForm({ lookups, setLookups, data, onReload, isOrder = false }) {
 
     return (
         <>
+            <PageTour open={tour.open} onClose={tour.close} steps={INVOICE_TOUR} />
             <div className="inv-shell">
                 <section className="card inv-card">
                     {/* ---------- fixed header ---------- */}
@@ -925,6 +940,7 @@ function InvoiceForm({ lookups, setLookups, data, onReload, isOrder = false }) {
                                     </div>
                                 </>
                             )}
+                            <button type="button" className="btn btn-sm" onClick={tour.start} title="A short tour of this page">Tour</button>
                             <button className="icon-btn ghost" onClick={() => navigate(backTo)} aria-label="Close">
                                 <Icon name="x" />
                             </button>

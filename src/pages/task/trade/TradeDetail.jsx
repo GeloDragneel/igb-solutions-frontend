@@ -7,6 +7,18 @@ import Modal, { Field } from "../../../components/Modal";
 import SearchSelect from "../../../components/SearchSelect";
 import { apiFetch, apiBlob, apiForm, apiUpload, useAuth } from "../../../context/AuthContext";
 import { COUNTRY_OPTS, countryName } from "./tradeConfig";
+import PageTour, { useTour } from "../../../components/PageTour";
+
+// Importation / Exportation form tour (labels follow the page; parts not on the screen are skipped)
+const col = (n) => () => document.querySelectorAll(".inv-fields .inv-col")[n] || null;
+const formTour = (cfg) => [
+  { target: ".inv-head", title: cfg.title, text: `${cfg.noLabel} is given when it is saved.` },
+  { target: col(0), title: `${cfg.party} and date`, text: `Pick the ${cfg.party.toLowerCase()} (not in the list? use + New ${cfg.party} in the dropdown). Then Remarks and the ${cfg.dateLabel}.` },
+  { target: col(1), title: "Country and currency", text: `${cfg.countryLabel}, the currency and exchange rate, the ${cfg.entryLabel} and the Document Type.` },
+  { target: col(2), title: "Invoice and accounts", text: `${cfg.payLabel}, the Invoice Number (required), the Declared Month it is reported in, the Accounts (cash / bank / payable) and the attachment.` },
+  { target: ".inv-lines", title: "Lines", text: "One row per item: pick the item and its account, then type the amounts. The grey columns are worked out for you. + adds a row." },
+  { target: ".inv-actions", title: "Save", text: `SAVE shows the journal entry to check before it is saved. Add New ${cfg.title} starts the next one.` },
+];
 
 const CURRENCY_OPTS = ["PHP", "USD", "EUR", "JPY", "CNY", "HKD", "SGD", "KRW", "AUD", "GBP"].map((c) => ({ value: c, label: c }));
 const r4 = (n) => Math.round((Number(n) || 0) * 10000) / 10000;
@@ -115,6 +127,9 @@ export default function TradeDetail({ cfg }) {
    Form
    ========================================================= */
 function TradeForm({ cfg, lookups, setLookups, data, onReload }) {
+  // starts every time the page loads · skipped / closed → not again for 1 day · the Tour button shows it again
+  const tour = useTour(`${cfg.key}-detail`, { auto: true });
+  const tourSteps = useMemo(() => formTour(cfg), [cfg]);
   const navigate = useNavigate();
   const location = useLocation();
   const notify = useToast();
@@ -267,11 +282,13 @@ function TradeForm({ cfg, lookups, setLookups, data, onReload }) {
 
   return (
     <>
+      <PageTour open={tour.open} onClose={tour.close} steps={tourSteps} />
       <div className="inv-shell">
         <section className="card inv-card">
           <header className="inv-head">
             <h2>{cfg.title}</h2>
             <div className="inv-head-right">
+              <button type="button" className="btn btn-sm" onClick={tour.start} title="A short tour of this page">Tour</button>
               <button className="icon-btn ghost" onClick={() => navigate(backTo)} aria-label="Close"><Icon name="x" /></button>
             </div>
           </header>

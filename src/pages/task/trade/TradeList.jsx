@@ -10,6 +10,18 @@ import { useAuth, apiFetch } from "../../../context/AuthContext";
 import { usePeriod } from "../../../context/PeriodContext";
 import { TradeTicketModal } from "./TradeDetail";
 import { countryName } from "./tradeConfig";
+import PageTour, { useTour, byText } from "../../../components/PageTour";
+
+// Importation / Exportation list tour (labels follow the page; parts not on the screen are skipped)
+const listTour = (cfg) => [
+  { target: '[data-tour="trade-top"] input', title: "Search", text: `Type a ${cfg.party.toLowerCase()}, an invoice no, ${cfg.entryLabel.toLowerCase()} or a country. The search stays when you come back to this page.` },
+  { target: byText('[data-tour="trade-top"] button', "Refresh"), title: "Refresh", text: "Loads the list again from the server." },
+  { target: byText('[data-tour="trade-top"] button', `Add ${cfg.title}`), title: `Add ${cfg.title}`, text: `Opens a new ${cfg.title.toLowerCase()}: ${cfg.party.toLowerCase()}, country, invoice no and the lines with their accounts.` },
+  { target: '[data-tour="trade-table"] thead', title: "Columns", text: "Click a column name to sort. Declared Month is the month it is reported in; Status shows ACTIVE or VOID." },
+  { target: '[data-tour="trade-table"] tbody tr', title: `Open a ${cfg.title.toLowerCase()}`, text: "Click a row to open it." },
+  { target: () => document.querySelector('[data-tour="trade-table"] tbody tr td:last-child button'), title: "More for each record", text: `The ⋮ menu has the Journal (debit / credit) and opens the ${cfg.title.toLowerCase()}.` },
+  { target: () => document.querySelector('[data-tour="trade-table"] .table-foot, [data-tour="trade-table"] .pager, [data-tour="trade-table"] footer'), title: "Pages and Export", text: "Choose how many rows to show, move between pages, or export the list." },
+];
 
 // search text kept per browser tab (survives F5, going back to the list, switching tabs)
 const searchKey = (k) => `${k}.search`;
@@ -58,6 +70,9 @@ export default function TradeList({ cfg }) {
   const [journalFor, setJournalFor] = useState(null);
   const [ticketFor, setTicketFor] = useState(null);
   const reqId = useRef(0);
+  // starts on load (after the list is in) · skipped / closed → not again for 1 day · the Tour button shows it again
+  const tour = useTour(`${cfg.key}-list`, { auto: loadedOnce });
+  const tourSteps = useMemo(() => listTour(cfg), [cfg]);
 
   const load = useCallback(async () => {
     const id = ++reqId.current;
@@ -132,19 +147,22 @@ export default function TradeList({ cfg }) {
   ];
 
   const actions = [
+    { label: "Tour", onClick: tour.start },
     { label: loading ? "Loading…" : "Refresh", icon: "refresh", onClick: load, disabled: loading },
     { label: `Add ${cfg.title}`, icon: "plus", variant: "primary", onClick: () => navigate(`${cfg.detailRoute}/new`, { state: { from: location.pathname } }) },
   ];
 
   return (
     <>
-      <SearchCard
-        query={query}
-        setQuery={setQuery}
-        placeholder={`Search ${cfg.party.toLowerCase()}, invoice, entry no or country...`}
-        actions={actions}
-        sticky
-      />
+      <div data-tour="trade-top">
+        <SearchCard
+          query={query}
+          setQuery={setQuery}
+          placeholder={`Search ${cfg.party.toLowerCase()}, invoice, entry no or country...`}
+          actions={actions}
+          sticky
+        />
+      </div>
 
       {error && (
         <div className="alert-error" role="alert">
@@ -155,7 +173,7 @@ export default function TradeList({ cfg }) {
       {loading && !loadedOnce ? (
         <TableSkeleton columns={columns} bodyHeight={TABLE_HEIGHT} label={`Loading ${cfg.title.toLowerCase()}`} />
       ) : (
-        <div className="sales-table">
+        <div className="sales-table" data-tour="trade-table">
           <DataTable
             bodyHeight={TABLE_HEIGHT}
             columns={columns}
@@ -174,6 +192,7 @@ export default function TradeList({ cfg }) {
 
       {journalFor && <JournalModal api={cfg.api} no={journalFor} onClose={() => setJournalFor(null)} />}
       {ticketFor && <TradeTicketModal cfg={cfg} ticketNo={ticketFor} onClose={() => setTicketFor(null)} />}
+      <PageTour open={tour.open} onClose={tour.close} steps={tourSteps} />
     </>
   );
 }

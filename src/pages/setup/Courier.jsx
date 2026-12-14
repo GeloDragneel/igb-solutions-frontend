@@ -6,6 +6,15 @@ import Modal, { Field } from "../../components/Modal";
 import ConfirmDialog from "../../components/ConfirmDialog";
 import { useToast } from "../../components/Toast";
 import { useAuth, apiFetch } from "../../context/AuthContext";
+import PageTour, { useTour, byText } from "../../components/PageTour";
+
+// Courier tour (parts that are not on the screen are skipped)
+const COURIER_TOUR = [
+    { target: '[data-tour="cr-top"] input', title: "Search", text: "Type a code or a courier name." },
+    { target: byText('[data-tour="cr-top"] button', "Refresh"), title: "Refresh", text: "Loads the list again from the server." },
+    { target: byText('[data-tour="cr-top"] button', "Add New"), title: "Add New", text: "A courier (code and name) to pick on deliveries." },
+    { target: '[data-tour="cr-table"] tbody tr', title: "Edit", text: "Click a row to edit or delete it." },
+];
 
 const API = "/couriers";
 const ROUTE = "/setup/couriers";
@@ -28,13 +37,16 @@ export default function Courier() {
     const [formError, setFormError] = useState("");
     const [saving, setSaving] = useState(false);
     const [toDelete, setToDelete] = useState(null);
+    const [loadedOnce, setLoadedOnce] = useState(false);
+    // starts on load (after the list is in) · skipped / closed → not again for 1 day · the Tour button shows it again
+    const tour = useTour("setup-couriers", { auto: loadedOnce });
 
     const load = useCallback(async () => {
         setLoading(true);
         setError("");
         try { setRows(await apiFetch(API)); }
         catch (e) { setError(e.message || "Couldn't load couriers."); setRows([]); }
-        finally { setLoading(false); }
+        finally { setLoading(false); setLoadedOnce(true); }
     }, []);
     useEffect(() => { load(); }, [load, user?.id, user?.caid]);
 
@@ -85,21 +97,24 @@ export default function Courier() {
 
     return (
         <>
-            <SearchCard
-                query={query}
-                setQuery={setQuery}
-                placeholder="Search code or courier..."
-                navTabs={[{ to: ROUTE, label: "Courier", end: true }]}
-                actions={[
-                    { label: loading ? "Loading…" : "Refresh", icon: "refresh", onClick: load, disabled: loading },
-                    { label: "Add New", icon: "plus", variant: "primary", onClick: () => open(null) },
-                ]}
-                sticky
-            />
+            <div data-tour="cr-top" style={{ display: "contents" }}>
+                <SearchCard
+                    query={query}
+                    setQuery={setQuery}
+                    placeholder="Search code or courier..."
+                    navTabs={[{ to: ROUTE, label: "Courier", end: true }]}
+                    actions={[
+                        { label: "Tour", onClick: tour.start },
+                        { label: loading ? "Loading…" : "Refresh", icon: "refresh", onClick: load, disabled: loading },
+                        { label: "Add New", icon: "plus", variant: "primary", onClick: () => open(null) },
+                    ]}
+                    sticky
+                />
+            </div>
 
             {error && <div className="alert-error" role="alert">{error} <button className="btn btn-sm" onClick={load}>Try again</button></div>}
 
-            <div className="sales-table">
+            <div className="sales-table" data-tour="cr-table">
                 <DataTable
                     bodyHeight={TABLE_HEIGHT}
                     columns={columns}
@@ -112,6 +127,7 @@ export default function Courier() {
                 />
             </div>
 
+            <PageTour open={tour.open} onClose={tour.close} steps={COURIER_TOUR} />
             {form && (
                 <Modal
                     title={form.id ? "Edit Courier" : "Add Courier"}

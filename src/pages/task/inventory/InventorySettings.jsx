@@ -4,6 +4,15 @@ import SearchCard from "../../../components/SearchCard";
 import { useAuth, apiFetch } from "../../../context/AuthContext";
 import { INVENTORY_TABS } from "./inventoryMeta";
 import "./InventorySettings.css";
+import ReportsTab from "./ReportsTab";
+import PageTour, { useTour } from "../../../components/PageTour";
+
+// Inventory Settings tour (parts that are not on the screen are skipped)
+const SETTINGS_TOUR = [
+  { target: ".inv-set-nav", title: "Settings", text: "Each inventory setting has its own tab here." },
+  { target: ".inv-set-options", title: "Inventory Method", text: "How stock and cost of goods sold are costed: FIFO (oldest first, the default), Weighted Average, or Specific (each item's own cost). The reports and the General Ledger follow this." },
+  { target: ".inv-set-foot", title: "Save", text: "Pick one, then Save. Cancel puts back the saved one." },
+];
 
 const METHODS = [
   {
@@ -39,6 +48,9 @@ export default function InventorySettings() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [msg, setMsg] = useState("");
+  const [loadedOnce, setLoadedOnce] = useState(false);
+  // starts on load · skipped / closed → not again for 1 day · the Tour button shows it again
+  const tour = useTour("inventory-settings", { auto: loadedOnce });
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -52,6 +64,7 @@ export default function InventorySettings() {
       setError(e.message || "Couldn't load the inventory settings.");
     } finally {
       setLoading(false);
+      setLoadedOnce(true);
     }
   }, []);
 
@@ -83,12 +96,16 @@ export default function InventorySettings() {
   }, [query]);
 
   const actions = [
+    { label: "Tour", onClick: tour.start },
     { label: loading ? "Loading…" : "Refresh", icon: "refresh", onClick: load, disabled: loading || saving },
   ];
 
   return (
     <>
-      <SearchCard query={query} setQuery={setQuery} placeholder="Search settings..." navTabs={INVENTORY_TABS} actions={actions} sticky />
+      <div data-tour="iset-top" style={{ display: "contents" }}>
+        <SearchCard query={query} setQuery={setQuery} placeholder="Search settings..." navTabs={INVENTORY_TABS} actions={actions} sticky />
+      </div>
+      <ReportsTab within='[data-tour="iset-top"]' />
 
       {error && (
         <div className="alert-error" role="alert">
@@ -151,6 +168,7 @@ export default function InventorySettings() {
           )}
         </section>
       </div>
+      <PageTour open={tour.open} onClose={tour.close} steps={SETTINGS_TOUR} />
     </>
   );
 }

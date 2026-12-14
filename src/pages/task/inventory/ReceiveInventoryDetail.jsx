@@ -12,6 +12,19 @@ import { ContactForm } from "../../setup/Contacts";
 import { ProductForm } from "../../setup/Product";
 import { AccountForm } from "../../setup/ChartOfAccounts";
 import { ACCOUNT_TYPES } from "../../../data/sampleData";
+import PageTour, { useTour } from "../../../components/PageTour";
+
+// Receive Inventory form tour (parts that are not on the screen are skipped)
+const col = (n) => () => document.querySelectorAll(".inv-fields .inv-col")[n] || null;
+const RECEIVE_FORM_TOUR = [
+  { target: ".inv-head", title: "Receive Inventory", text: "Goods coming in from a vendor. Saving adds the qty to stock; VOID takes it back." },
+  { target: col(0), title: "Vendor", text: "Pick the vendor first (not in the list? use + New Vendor in the dropdown). The address fills in by itself." },
+  { target: col(1), title: "Date", text: "The Date also sets the declared month. Transaction No (GRN) is given when it is saved." },
+  { target: col(2), title: "PO and location", text: "Apply PO#: pick the vendor's PO and its items that are still to receive fill in. Then the Location (store / warehouse) and the attachment." },
+  { target: ".inv-lines", title: "Items", text: "Qty and price per item. Lines from a PO can't receive more than what is left on the PO. VAT and net of VAT are worked out for you." },
+  { target: ".inv-summary", title: "Totals", text: "Sub Total, the 2307 ATC, Input VAT and Total." },
+  { target: ".inv-actions", title: "Save", text: "SAVE records it and adds the stock. VOID takes the stock back and reopens the PO qty. Receive New starts the next one." },
+];
 
 const today = () => new Date().toISOString().slice(0, 10);
 // Task → Inventory → Receive Inventory form (old modal_ReceiveInventory; same layout as SalesDetail.jsx)
@@ -114,6 +127,8 @@ export default function ReceiveInventoryDetail() {
    Form
    ========================================================= */
 function ReceiveForm({ lookups, setLookups, data, onReload }) {
+  // starts every time the page loads · skipped / closed → not again for 1 day · the Tour button shows it again
+  const tour = useTour("inventory-receive-detail", { auto: true });
   const navigate = useNavigate();
   const location = useLocation();
   const notify = useToast();
@@ -310,11 +325,13 @@ function ReceiveForm({ lookups, setLookups, data, onReload }) {
 
   return (
     <>
+      <PageTour open={tour.open} onClose={tour.close} steps={RECEIVE_FORM_TOUR} />
       <div className="inv-shell">
         <section className="card inv-card">
           <header className="inv-head">
             <h2>{saved ? "Edit Receive Inventory" : "Add Receive Inventory"}</h2>
             <div className="inv-head-right">
+              <button type="button" className="btn btn-sm" onClick={tour.start} title="A short tour of this page">Tour</button>
               <button className="icon-btn ghost" onClick={() => navigate(backTo)} aria-label="Close"><Icon name="x" /></button>
             </div>
           </header>

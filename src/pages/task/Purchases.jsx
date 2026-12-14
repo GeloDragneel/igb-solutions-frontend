@@ -13,6 +13,19 @@ import Form2307Modal from "../../components/invoice/Form2307Modal";
 import InvoiceLogsModal from "../../components/invoice/InvoiceLogsModal";
 import Icon from "../../components/Icons";
 import Copyable from "../../components/CopyCell";
+import PageTour, { useTour, byText } from "../../components/PageTour";
+
+// Purchases list tour (parts that are not on the screen are skipped)
+const PURCHASE_TOUR = [
+  { target: byText('[data-tour="pur-top"] a', "Vendor Invoices"), title: "Purchases tabs", text: "Vendor Invoices is the list of vendor bills (direct buys). Purchase Order, Scanned Receipts, Invalid and For Payment are on the other tabs." },
+  { target: '[data-tour="pur-top"] input', title: "Search", text: "Type a vendor, a generated no (invoice no) or a document no. The search stays when you come back to this page." },
+  { target: byText('[data-tour="pur-top"] button', "Refresh"), title: "Refresh", text: "Loads the list again from the server (after someone else added or changed a purchase)." },
+  { target: byText('[data-tour="pur-top"] button', "Add Purchase"), title: "Add Purchase", text: "Opens a new vendor bill. Stock items on it add to your inventory when it is saved." },
+  { target: '[data-tour="pur-table"] thead', title: "Columns", text: "Click a column name to sort. Status shows PAID, PARTIAL or UNPAID." },
+  { target: '[data-tour="pur-table"] tbody tr', title: "Open a purchase", text: "Click a row to open the bill. Inside it, < and > go to the next and previous bill of this list." },
+  { target: () => document.querySelector('[data-tour="pur-table"] tbody tr td:last-child button'), title: "More for each purchase", text: "The ⋮ menu has the Journal (debit / credit), the 2307 and the Logs (who added, changed or voided it)." },
+  { target: () => document.querySelector('[data-tour="pur-table"] .table-foot, [data-tour="pur-table"] .pager, [data-tour="pur-table"] footer'), title: "Pages and Export", text: "Choose how many rows to show, move between pages, or Export CSV to download the whole list." },
+];
 // search text kept per browser tab: survives refresh (F5), going back to the list and switching tabs
 const SEARCH_KEY = "purchases.search";
 const readSearch = () => { try { return sessionStorage.getItem(SEARCH_KEY) || ""; } catch { return ""; } };
@@ -83,6 +96,8 @@ export default function Purchases() {
     match: (r, t) => [r.customer_name, r.invoice_no, r.document_no, r.status, r.account].join(" ").toLowerCase().includes(t),
   });
   const { rows, loading, loadedOnce, error, refresh } = list;
+  // starts on load (after the list is in) · skipped / closed → not again for 1 day · the Tour button shows it again
+  const tour = useTour("purchases-list", { auto: loadedOnce });
 
   const columns = [
     { key: "customer_name", label: "Vendor Name", render: (r) => <Copyable text={r.customer_name}><Trunc text={r.customer_name} className="strong" max={240} /></Copyable> },
@@ -129,20 +144,23 @@ export default function Purchases() {
   ];
 
   const actions = [
+    { label: "Tour", onClick: tour.start },
     { label: loading ? "Loading…" : "Refresh", icon: "refresh", onClick: refresh, disabled: loading },
     { label: "Add Purchase", icon: "plus", variant: "primary", onClick: () => navigate("/task/purchases/new", { state: { from: location.pathname } }) },
   ];
 
   return (
     <>
-      <SearchCard
-        query={query}
-        setQuery={setQuery}
-        placeholder="Search vendor, invoice or document no..."
-        navTabs={PURCHASE_TABS}
-        actions={actions}
-        sticky
-      />
+      <div data-tour="pur-top">
+        <SearchCard
+          query={query}
+          setQuery={setQuery}
+          placeholder="Search vendor, invoice or document no..."
+          navTabs={PURCHASE_TABS}
+          actions={actions}
+          sticky
+        />
+      </div>
 
       {error && (
         <div className="alert-error" role="alert">
@@ -153,7 +171,7 @@ export default function Purchases() {
       {loading && !loadedOnce ? (
         <SalesTableSkeleton columns={columns} bodyHeight={TABLE_HEIGHT} />
       ) : (
-        <div className="sales-table">
+        <div className="sales-table" data-tour="pur-table">
           <ServerDataTable
             bodyHeight={TABLE_HEIGHT}
             columns={columns}
@@ -180,6 +198,7 @@ export default function Purchases() {
       {ticketFor && <TicketViewModal ticketNo={ticketFor} onClose={() => setTicketFor(null)} />}
       {form2307For && <Form2307Modal type="purchases" invoiceNo={form2307For} onClose={() => setForm2307For(null)} />}
       {logsFor && <InvoiceLogsModal type="purchases" invoiceNo={logsFor} onClose={() => setLogsFor(null)} />}
+      <PageTour open={tour.open} onClose={tour.close} steps={PURCHASE_TOUR} />
     </>
   );
 }

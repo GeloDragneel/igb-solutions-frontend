@@ -21,6 +21,19 @@ import { AccountForm } from "../../setup/ChartOfAccounts";
 import PayBillModal from "../../../components/payments/PayBillModal";
 import { isPayableAccount } from "../../../components/payments/paymentUtils";
 import DuplicateDocModal from "../../../components/invoice/DuplicateDocModal";
+import PageTour, { useTour } from "../../../components/PageTour";
+
+// Vendor bill tour (parts that are not on the screen are skipped)
+const col = (n) => () => document.querySelectorAll(".inv-fields .inv-col")[n] || null;
+const BILL_TOUR = [
+    { target: ".inv-head", title: "The vendor bill", text: "NEW until it is saved, then SAVED. On a saved one, < and > go to the previous / next bill of the list you came from." },
+    { target: col(0), title: "Vendor", text: "Pick the vendor (type the name or TIN). The address, TIN and branch code fill in by themselves. Not in the list? Use + Add new in the dropdown." },
+    { target: col(1), title: "Date and currency", text: "The Invoice Date also sets the declared month. Change the currency and exchange rate only for foreign bills. Remarks are optional." },
+    { target: col(2), title: "Document details", text: "Document # is the no on the vendor's invoice / receipt (checked for duplicates). Pick the Document Type and the Cash / Bank / AP account, and attach the file." },
+    { target: ".inv-lines", title: "Items", text: "One row per item: pick the item or account, the unit, qty and price. Stock items add to inventory (net of VAT). Input VAT and the line total are worked out for you." },
+    { target: ".inv-summary", title: "Totals", text: "Sub Total, Input VAT and Total. Add the 2307 withholding with the ATC, and a discount with Discount Type." },
+    { target: ".inv-actions", title: "Save", text: "ADD (or UPDATE) records the bill. On a saved bill: PAY BILL, VOID and LOGS." },
+];
 /* =========================================================
    Lists for this page (vendors, items, purchase accounts, ATC ...)
    Same shape as the Sales lookups. Kept 10 minutes per account.
@@ -265,6 +278,8 @@ export default function PurchaseDetail() {
    Form
    ========================================================= */
 function InvoiceForm({ lookups, setLookups, data, onReload }) {
+    // starts every time the page loads · skipped / closed → not again for 1 day · the Tour button shows it again
+    const tour = useTour("purchase-detail", { auto: true });
     const navigate = useNavigate();
     const location = useLocation();
     const notify = useToast();
@@ -844,6 +859,7 @@ function InvoiceForm({ lookups, setLookups, data, onReload }) {
 
     return (
         <>
+            <PageTour open={tour.open} onClose={tour.close} steps={BILL_TOUR} />
             <div className="inv-shell">
                 <section className="card inv-card">
                     {/* ---------- fixed header ---------- */}
@@ -881,6 +897,7 @@ function InvoiceForm({ lookups, setLookups, data, onReload }) {
                                     </div>
                                 </>
                             )}
+                            <button type="button" className="btn btn-sm" onClick={tour.start} title="A short tour of this page">Tour</button>
                             <button className="icon-btn ghost" onClick={() => navigate(backTo)} aria-label="Close">
                                 <Icon name="x" />
                             </button>

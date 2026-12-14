@@ -10,6 +10,18 @@ import { useToast } from "../../../components/Toast";
 import { useAuth, apiFetch } from "../../../context/AuthContext";
 import { INVENTORY_TABS } from "./inventoryMeta";
 import "./InventoryVariance.css";
+import ReportsTab from "./ReportsTab";
+import PageTour, { useTour, byText } from "../../../components/PageTour";
+
+// Adjustment tour (parts that are not on the screen are skipped)
+const ADJ_TOUR = [
+    { target: '[data-tour="adj-top"] input', title: "Search", text: "Type an item, an account, a date or a reason." },
+    { target: byText('[data-tour="adj-top"] button', "Refresh"), title: "Refresh", text: "Loads the list again from the server." },
+    { target: byText('[data-tour="adj-top"] button', "Add New"), title: "Add New", text: "Adds or removes stock: pick the item, the qty (minus removes), the unit cost and the reason. The journal entry fills in by itself." },
+    { target: '[data-tour="adj-table"] thead', title: "Columns", text: "Qty plus = gain, minus = loss. Debit / Credit are the accounts of its journal entry; Amount = qty × unit cost." },
+    { target: '[data-tour="adj-table"] tbody tr', title: "Edit an adjustment", text: "Click a row to edit it or delete it." },
+    { target: () => document.querySelector('[data-tour="adj-table"] tbody tr td:last-child button'), title: "More", text: "The ⋮ menu has Edit and the Journal entry." },
+];
 
 const API = "/inventory/stocks";
 const TABLE_HEIGHT = "calc(100vh - 375px)";
@@ -39,6 +51,9 @@ export default function InventoryVariance() {
     const [query, setQuery] = useState("");
     const [edit, setEdit] = useState(null);
     const [journalFor, setJournalFor] = useState(null);
+    const [loadedOnce, setLoadedOnce] = useState(false);
+    // starts on load (after the list is in) · skipped / closed → not again for 1 day · the Tour button shows it again
+    const tour = useTour("inventory-adjustment", { auto: loadedOnce });
 
     const load = useCallback(async () => {
         setLoading(true);
@@ -50,6 +65,7 @@ export default function InventoryVariance() {
             setRows([]);
         } finally {
             setLoading(false);
+            setLoadedOnce(true);
         }
     }, []);
 
@@ -91,17 +107,21 @@ export default function InventoryVariance() {
 
     return (
         <>
-            <SearchCard
-                query={query}
-                setQuery={setQuery}
-                placeholder="Search account, item, date or reason..."
-                navTabs={INVENTORY_TABS}
-                actions={[
-                    { label: loading ? "Loading…" : "Refresh", icon: "refresh", onClick: load, disabled: loading },
-                    { label: "Add New", icon: "plus", variant: "primary", onClick: openNew, disabled: !lk },
-                ]}
-                sticky
-            />
+            <div data-tour="adj-top" style={{ display: "contents" }}>
+                <SearchCard
+                    query={query}
+                    setQuery={setQuery}
+                    placeholder="Search account, item, date or reason..."
+                    navTabs={INVENTORY_TABS}
+                    actions={[
+                        { label: "Tour", onClick: tour.start },
+                        { label: loading ? "Loading…" : "Refresh", icon: "refresh", onClick: load, disabled: loading },
+                        { label: "Add New", icon: "plus", variant: "primary", onClick: openNew, disabled: !lk },
+                    ]}
+                    sticky
+                />
+            </div>
+            <ReportsTab within='[data-tour="adj-top"]' />
 
             {error && (
                 <div className="alert-error" role="alert">
@@ -109,7 +129,7 @@ export default function InventoryVariance() {
                 </div>
             )}
 
-            <div className="sales-table">
+            <div className="sales-table" data-tour="adj-table">
                 <DataTable
                     bodyHeight={TABLE_HEIGHT}
                     columns={columns}
@@ -132,6 +152,7 @@ export default function InventoryVariance() {
                 />
             )}
             {journalFor && <AdjJournal row={journalFor} onClose={() => setJournalFor(null)} />}
+            <PageTour open={tour.open} onClose={tour.close} steps={ADJ_TOUR} />
         </>
     );
 }

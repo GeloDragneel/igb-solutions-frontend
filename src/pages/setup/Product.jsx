@@ -13,6 +13,18 @@ import { usePeriod } from "../../context/PeriodContext";
 import { AccountForm } from "./ChartOfAccounts";
 import "./ProductUnits.css";
 import "./ProductGallery.css";
+import PageTour, { useTour, byText } from "../../components/PageTour";
+
+// Products tour (parts that are not on the screen are skipped)
+const PRODUCTS_TOUR = [
+  { target: '[data-tour="prod-top"] input', title: "Search", text: "Type an item ID, description, item class or barcode." },
+  { target: byText('[data-tour="prod-top"] button', "Beginning Balances"), title: "Beginning Balances", text: "The stock on hand and unit cost of each item at the start, before your first transaction in the system." },
+  { target: byText('[data-tour="prod-top"] button', "Refresh"), title: "Refresh", text: "Loads the list again from the server." },
+  { target: byText('[data-tour="prod-top"] button', "Add New Product"), title: "Add New Product", text: "Item ID, description, item class and the Unit List (units with value and selling price). Its Sales, Inventory and Cost of Sales accounts are made for you on SAVE." },
+  { target: '[data-tour="prod-table"] thead', title: "Columns", text: "Selling price and the last unit cost (from the latest purchase / receipt)." },
+  { target: '[data-tour="prod-table"] tbody tr', title: "Edit a product", text: "Click a row to edit it: Information, the class details (variants, serials, components…) and Media (images)." },
+  { target: () => document.querySelector('[data-tour="prod-table"] tbody tr td:last-child button'), title: "More", text: "The ⋮ menu has Edit, Price History (price vs. PO cost and margin) and Delete." },
+];
 import ProductClassDetails, { classKind, KIND_TAB, emptyExtra, toExtra, validateExtra, extraPayload } from "./ProductClassDetails";
 
 const TABLE_HEIGHT = "calc(100vh - 330px)";
@@ -74,6 +86,9 @@ export default function Products() {
   const [confirm, setConfirm] = useState(null); // row to delete
   const [history, setHistory] = useState(null); // row for price history
   const [showBeg, setShowBeg] = useState(false);
+  const [loadedOnce, setLoadedOnce] = useState(false);
+  // starts on load (after the list is in) · skipped / closed → not again for 1 day · the Tour button shows it again
+  const tour = useTour("setup-products", { auto: loadedOnce });
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -85,6 +100,7 @@ export default function Products() {
       setRows([]);
     } finally {
       setLoading(false);
+      setLoadedOnce(true);
     }
   }, []);
 
@@ -120,6 +136,7 @@ export default function Products() {
   ];
 
   const actions = [
+    { label: "Tour", onClick: tour.start },
     { label: "Beginning Balances", icon: "calendar", onClick: () => setShowBeg(true) },
     { label: loading ? "Loading…" : "Refresh", icon: "refresh", onClick: load, disabled: loading },
     { label: "Add New Product", icon: "plus", variant: "primary", onClick: () => setForm({}) },
@@ -127,7 +144,9 @@ export default function Products() {
 
   return (
     <>
-      <SearchCard query={query} setQuery={setQuery} placeholder="Search item ID, description or class..." actions={actions} sticky />
+      <div data-tour="prod-top" style={{ display: "contents" }}>
+        <SearchCard query={query} setQuery={setQuery} placeholder="Search item ID, description or class..." actions={actions} sticky />
+      </div>
 
       {error && (
         <div className="alert-error" role="alert">
@@ -138,7 +157,7 @@ export default function Products() {
       {loading ? (
         <TableSkeleton columns={columns} bodyHeight={TABLE_HEIGHT} label="Loading products" />
       ) : (
-        <div className="sales-table">
+        <div className="sales-table" data-tour="prod-table">
           <DataTable
             bodyHeight={TABLE_HEIGHT}
             columns={columns}
@@ -173,6 +192,7 @@ export default function Products() {
         />
       )}
 
+      <PageTour open={tour.open} onClose={tour.close} steps={PRODUCTS_TOUR} />
       {history && <PriceHistoryModal product={history} onClose={() => setHistory(null)} />}
       {showBeg && <BegBalanceModal onClose={() => setShowBeg(false)} />}
 

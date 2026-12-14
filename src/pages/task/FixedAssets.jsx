@@ -13,6 +13,18 @@ import { ContactForm } from "../setup/Contacts";
 import { AccountForm } from "../setup/ChartOfAccounts";
 import { ACCOUNT_TYPES } from "../../data/sampleData";
 import { useLookups } from "../../context/LookupsContext";
+import PageTour, { useTour, byText } from "../../components/PageTour";
+
+// Fixed Asset Management tour (parts that are not on the screen are skipped)
+const FA_TOUR = [
+  { target: '[data-tour="fa-top"] input', title: "Search", text: "Type an asset no, name, category, location, serial no or vendor." },
+  { target: '[data-tour="fa-top"] select', title: "Status", text: "Active assets, disposed ones, or all." },
+  { target: byText('[data-tour="fa-top"] button', "Post Depreciation"), title: "Post Depreciation", text: "Pick a month: the depreciation of every active asset is posted as one General Journal entry (Dr Depreciation Expense / Cr Accumulated Depreciation). A month already posted is skipped." },
+  { target: byText('[data-tour="fa-top"] button', "Add Asset"), title: "Add Asset", text: "Name, cost, salvage value, useful life (months), the month depreciation starts and the 3 accounts. Monthly depreciation is straight-line." },
+  { target: '[data-tour="fa-totals"]', title: "Totals", text: "Cost, accumulated depreciation, book value, and what is due this month." },
+  { target: '[data-tour="fa-table"] tbody tr', title: "Schedule", text: "Click a row to see its depreciation schedule month by month and what is already posted." },
+  { target: () => document.querySelector('[data-tour="fa-table"] tbody tr td:last-child button'), title: "More", text: "The ⋮ menu has the schedule, Edit, Dispose (or Restore) and Delete." },
+];
 
 const API = "/fixed-assets";
 const ROUTE = "/task/fixed-assets";
@@ -50,6 +62,9 @@ export default function FixedAssets() {
   const [dispose, setDispose] = useState(null);
   const [post, setPost] = useState(false);
   const [toDelete, setToDelete] = useState(null);
+  const [loadedOnce, setLoadedOnce] = useState(false);
+  // starts on load (after the list is in) · skipped / closed → not again for 1 day · the Tour button shows it again
+  const tour = useTour("fixed-assets", { auto: loadedOnce });
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -61,6 +76,7 @@ export default function FixedAssets() {
       setRows([]);
     } finally {
       setLoading(false);
+      setLoadedOnce(true);
     }
   }, []);
 
@@ -141,29 +157,32 @@ export default function FixedAssets() {
 
   return (
     <>
-      <SearchCard
-        query={query}
-        setQuery={setQuery}
-        placeholder="Search asset no, name, category, location..."
-        navTabs={[{ to: ROUTE, label: "Fixed Assets", end: true }]}
-        actions={[
-          { label: loading ? "Loading…" : "Refresh", icon: "refresh", onClick: load, disabled: loading },
-          { label: "Post Depreciation", icon: "calendar", onClick: () => setPost(true) },
-          { label: "Add Asset", icon: "plus", variant: "primary", onClick: openNew, disabled: !accounts },
-        ]}
-        extra={
-          <select className="input" value={status} onChange={(e) => setStatus(e.target.value)} aria-label="Status" style={{ width: 140 }}>
-            <option value="active">Active</option>
-            <option value="disposed">Disposed</option>
-            <option value="">All</option>
-          </select>
-        }
-        sticky
-      />
+      <div data-tour="fa-top" style={{ display: "contents" }}>
+        <SearchCard
+          query={query}
+          setQuery={setQuery}
+          placeholder="Search asset no, name, category, location..."
+          navTabs={[{ to: ROUTE, label: "Fixed Assets", end: true }]}
+          actions={[
+            { label: "Tour", onClick: tour.start },
+            { label: loading ? "Loading…" : "Refresh", icon: "refresh", onClick: load, disabled: loading },
+            { label: "Post Depreciation", icon: "calendar", onClick: () => setPost(true) },
+            { label: "Add Asset", icon: "plus", variant: "primary", onClick: openNew, disabled: !accounts },
+          ]}
+          extra={
+            <select className="input" value={status} onChange={(e) => setStatus(e.target.value)} aria-label="Status" style={{ width: 140 }}>
+              <option value="active">Active</option>
+              <option value="disposed">Disposed</option>
+              <option value="">All</option>
+            </select>
+          }
+          sticky
+        />
+      </div>
 
       {error && <div className="alert-error" role="alert">{error} <button className="btn btn-sm" onClick={load}>Try again</button></div>}
 
-      <div className="card" style={{ display: "flex", flexWrap: "wrap", gap: "8px 28px", padding: "10px 16px", marginBottom: 10, fontSize: 13.5 }}>
+      <div className="card" data-tour="fa-totals" style={{ display: "flex", flexWrap: "wrap", gap: "8px 28px", padding: "10px 16px", marginBottom: 10, fontSize: 13.5 }}>
         <span><b>{filtered.length}</b> asset{filtered.length === 1 ? "" : "s"}</span>
         <span>Cost <b className="mono">{n2(totals.cost)}</b></span>
         <span>Accumulated <b className="mono">{n2(totals.acc)}</b></span>
@@ -171,7 +190,7 @@ export default function FixedAssets() {
         <span>Due {fmtMonth(thisMonth())} <b className="mono">{n2(totals.due)}</b></span>
       </div>
 
-      <div className="sales-table">
+      <div className="sales-table" data-tour="fa-table">
         <DataTable
           bodyHeight={TABLE_HEIGHT}
           columns={columns}
@@ -185,6 +204,7 @@ export default function FixedAssets() {
         />
       </div>
 
+      <PageTour open={tour.open} onClose={tour.close} steps={FA_TOUR} />
       {edit && accounts && (
         <AssetModal
           initial={edit}

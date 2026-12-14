@@ -8,6 +8,17 @@ import { useToast } from "../../components/Toast";
 import { useAuth, apiFetch } from "../../context/AuthContext";
 import { useLookups } from "../../context/LookupsContext";
 import TableSkeleton from "../../components/TableSkeleton";
+import PageTour, { useTour, byText } from "../../components/PageTour";
+
+// Customers / Vendors tour (parts that are not on the screen are skipped)
+const contactTour = (userType) => [
+    { target: '[data-tour="ct-top"] input', title: "Search", text: `Type a ${userType.toLowerCase()} code, name, TIN or address.` },
+    { target: byText('[data-tour="ct-top"] button', "Refresh"), title: "Refresh", text: "Loads the list again from the server." },
+    { target: byText('[data-tour="ct-top"] button', "New"), title: `New ${userType}`, text: `Code (blank = numbered for you), name, TIN, branch code and type, tax registration and address.${userType === "Vendor" ? " Branch Code and Branch Type are required for vendors." : ""}` },
+    { target: '[data-tour="ct-table"] thead', title: "Columns", text: "The 🔗 icon next to a name means it is linked to a client branch (Sync Client)." },
+    { target: '[data-tour="ct-table"] tbody tr .switch', title: "Default", text: `Turn this on for the ${userType.toLowerCase()} that is picked first on new invoices.` },
+    { target: '[data-tour="ct-table"] tbody tr', title: "Edit", text: "Click a row to edit it." },
+];
 const TABLE_HEIGHT = "calc(100vh - 330px)";
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
@@ -54,6 +65,10 @@ export default function Contacts({ userType }) {
     const [query, setQuery] = useState("");
     const [form, setForm] = useState(null); // null | {} (new) | row (edit)
     const [opts, setOpts] = useState({ branch_types: [], tax_types: [], clients: [], can_sync: false, social_list: [] });
+    const [loadedOnce, setLoadedOnce] = useState(false);
+    // starts on load (after the list is in) · skipped / closed → not again for 1 day · the Tour button shows it again
+    const tour = useTour(`setup-${type}s`, { auto: loadedOnce });
+    const tourSteps = useMemo(() => contactTour(userType), [userType]);
 
     const load = useCallback(async () => {
         setLoading(true);
@@ -65,6 +80,7 @@ export default function Contacts({ userType }) {
             setRows([]);
         } finally {
             setLoading(false);
+            setLoadedOnce(true);
         }
     }, [type]);
 
@@ -132,19 +148,22 @@ export default function Contacts({ userType }) {
     ];
 
     const actions = [
+        { label: "Tour", onClick: tour.start },
         { label: loading ? "Loading…" : "Refresh", icon: "refresh", onClick: load, disabled: loading },
         { label: "New", icon: "plus", variant: "primary", onClick: () => setForm({}) },
     ];
 
     return (
         <>
-            <SearchCard
-                query={query}
-                setQuery={setQuery}
-                placeholder={`Search ${type} code, name, TIN or address...`}
-                actions={actions}
-                sticky
-            />
+            <div data-tour="ct-top" style={{ display: "contents" }}>
+                <SearchCard
+                    query={query}
+                    setQuery={setQuery}
+                    placeholder={`Search ${type} code, name, TIN or address...`}
+                    actions={actions}
+                    sticky
+                />
+            </div>
 
             {error && (
                 <div className="alert-error" role="alert">
@@ -154,7 +173,7 @@ export default function Contacts({ userType }) {
             {loading ? (
                 <TableSkeleton columns={columns} bodyHeight={TABLE_HEIGHT} pillKeys={["is_default"]} label={`Loading ${type}s`} />
             ) : (
-                <div className="sales-table">
+                <div className="sales-table" data-tour="ct-table">
                     <DataTable
                         bodyHeight={TABLE_HEIGHT}
                         columns={columns}
@@ -172,6 +191,7 @@ export default function Contacts({ userType }) {
                 </div>
             )}
 
+            <PageTour open={tour.open} onClose={tour.close} steps={tourSteps} />
             {form && (
                 <ContactForm
                     userType={userType}

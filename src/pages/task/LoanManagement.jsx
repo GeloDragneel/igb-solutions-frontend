@@ -9,6 +9,17 @@ import ConfirmDialog from "../../components/ConfirmDialog";
 import SearchSelect from "../../components/SearchSelect";
 import { useToast } from "../../components/Toast";
 import { useAuth, apiFetch } from "../../context/AuthContext";
+import PageTour, { useTour, byText } from "../../components/PageTour";
+
+// Loan Management tour (parts that are not on the screen are skipped)
+const LOAN_TOUR = [
+  { target: '[data-tour="loan-dir"]', title: "Payable or Receivable", text: "Loans Payable = money we borrowed (bank, lender). Loans Receivable = money we lent. The status list shows active, fully paid, void or all." },
+  { target: '[data-tour="loan-top"] input', title: "Search", text: "Type a loan #, a lender / borrower or a reference." },
+  { target: byText('[data-tour="loan-top"] button', "New Loan"), title: "New Loan", text: "Principal, interest rate, term, method and first due date: the schedule shows as you type. It can post the release to the General Journal." },
+  { target: '[data-tour="loan-stats"]', title: "Totals", text: "What is still owed, what is due this month, and what is overdue." },
+  { target: '[data-tour="loan-table"] tbody tr', title: "Open a loan", text: "Click a row to see its schedule and payments, record a payment / collection (posted to the General Journal), edit or void it." },
+  { target: '[data-tour="loan-table"] thead', title: "Columns", text: "Balance shows how much is paid with the green bar; Next due turns red when an installment is overdue." },
+];
 
 const API = "/loans";
 const ROUTE = "/task/loan-management";
@@ -38,13 +49,16 @@ export default function LoanManagement() {
   const [query, setQuery] = useState("");
   const [form, setForm] = useState(null);
   const [openId, setOpenId] = useState(null);
+  const [loadedOnce, setLoadedOnce] = useState(false);
+  // starts on load (after the list is in) · skipped / closed → not again for 1 day · the Tour button shows it again
+  const tour = useTour("loan-management", { auto: loadedOnce });
 
   const load = useCallback(async () => {
     setLoading(true);
     setError("");
     try { setData(await apiFetch(`${API}?direction=${direction}&status=${status}`)); }
     catch (e) { setError(e.message || "Couldn't load loans."); setData({ loans: [], accounts: [], parties: [] }); }
-    finally { setLoading(false); }
+    finally { setLoading(false); setLoadedOnce(true); }
   }, [direction, status]);
   useEffect(() => { load(); }, [load, user?.id, user?.caid]);
 
@@ -107,33 +121,36 @@ export default function LoanManagement() {
 
   return (
     <>
-      <SearchCard
-        query={query}
-        setQuery={setQuery}
-        placeholder={`Search loan #, ${payable ? "lender" : "borrower"} or reference...`}
-        actions={[
-          { label: loading ? "Loading…" : "Refresh", icon: "refresh", onClick: load, disabled: loading },
-          { label: "New Loan", icon: "plus", variant: "primary", onClick: newLoan, disabled: !data },
-        ]}
-        extra={
-          <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
-            {[["payable", "Loans Payable"], ["receivable", "Loans Receivable"]].map(([v, l]) => (
-              <button key={v} type="button" className={`btn btn-sm${direction === v ? " btn-primary" : ""}`} onClick={() => setDirection(v)}>{l}</button>
-            ))}
-            <select className="input" style={{ width: 150 }} value={status} onChange={(e) => setStatus(e.target.value)} aria-label="Status">
-              <option value="active">Active</option>
-              <option value="closed">Fully paid</option>
-              <option value="void">Void</option>
-              <option value="all">All</option>
-            </select>
-          </div>
-        }
-        sticky
-      />
+      <div data-tour="loan-top" style={{ display: "contents" }}>
+        <SearchCard
+          query={query}
+          setQuery={setQuery}
+          placeholder={`Search loan #, ${payable ? "lender" : "borrower"} or reference...`}
+          actions={[
+            { label: "Tour", onClick: tour.start },
+            { label: loading ? "Loading…" : "Refresh", icon: "refresh", onClick: load, disabled: loading },
+            { label: "New Loan", icon: "plus", variant: "primary", onClick: newLoan, disabled: !data },
+          ]}
+          extra={
+            <div data-tour="loan-dir" style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+              {[["payable", "Loans Payable"], ["receivable", "Loans Receivable"]].map(([v, l]) => (
+                <button key={v} type="button" className={`btn btn-sm${direction === v ? " btn-primary" : ""}`} onClick={() => setDirection(v)}>{l}</button>
+              ))}
+              <select className="input" style={{ width: 150 }} value={status} onChange={(e) => setStatus(e.target.value)} aria-label="Status">
+                <option value="active">Active</option>
+                <option value="closed">Fully paid</option>
+                <option value="void">Void</option>
+                <option value="all">All</option>
+              </select>
+            </div>
+          }
+          sticky
+        />
+      </div>
 
       {error && <div className="alert-error" role="alert">{error} <button className="btn btn-sm" onClick={load}>Try again</button></div>}
 
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(190px, 1fr))", gap: 10, marginBottom: 10 }}>
+      <div data-tour="loan-stats" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(190px, 1fr))", gap: 10, marginBottom: 10 }}>
         {[
           [payable ? "Owed to lenders" : "Owed to us", n2(stats.outstanding), `${stats.count} active loan${stats.count === 1 ? "" : "s"}`],
           [payable ? "Due this month" : "To collect this month", n2(stats.dueThisMonth), "next installments"],
@@ -147,7 +164,7 @@ export default function LoanManagement() {
         ))}
       </div>
 
-      <div className="sales-table">
+      <div className="sales-table" data-tour="loan-table">
         <DataTable
           bodyHeight={TABLE_HEIGHT}
           columns={columns}
@@ -160,6 +177,7 @@ export default function LoanManagement() {
         />
       </div>
 
+      <PageTour open={tour.open} onClose={tour.close} steps={LOAN_TOUR} />
       {form && <LoanForm initial={form} data={data} onClose={() => setForm(null)} onSaved={(m) => { setForm(null); notify(m); load(); }} />}
       {openId && (
         <LoanDetail

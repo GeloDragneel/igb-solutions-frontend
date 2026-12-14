@@ -8,6 +8,17 @@ import { useAuth, apiFetch } from "../../../context/AuthContext";
 import { usePeriod } from "../../../context/PeriodContext";
 import { BANKING_TABS, JournalModal, TABLE_HEIGHT, fmtDay, n2 } from "./bankingShared";
 import PayBillModal from "../../../components/payments/PayBillModal";
+import PageTour, { useTour, byText } from "../../../components/PageTour";
+
+// Payment tour (parts that are not on the screen are skipped)
+const PAYMENT_TOUR = [
+  { target: '[data-tour="pay-top"] input', title: "Search", text: "Type a vendor, a transaction # (PV) or a reference #." },
+  { target: byText('[data-tour="pay-top"] button', "Refresh"), title: "Refresh", text: "Loads the list again from the server." },
+  { target: byText('[data-tour="pay-top"] button', "Pay Bill"), title: "Pay Bill", text: "Lists the unpaid purchases, expenses and POs of any month with their balance. Pick one to pay it (an advance on a PO too)." },
+  { target: '[data-tour="pay-count"]', title: "Count and total", text: "How many payments are shown and their total." },
+  { target: '[data-tour="pay-table"] tbody tr', title: "Open a payment", text: "Click a row to see the lines it paid." },
+  { target: () => document.querySelector('[data-tour="pay-table"] tbody tr td:last-child button'), title: "More", text: "The ⋮ menu has the Details and the Journal entry." },
+];
 
 const API = "/banking/payments";
 
@@ -25,13 +36,16 @@ export default function Payment() {
   const [accounts, setAccounts] = useState({});      // purchases / expenses accounts for the Pay Bill popup
   const fromMonth = from.slice(0, 7);
   const toMonth = to.slice(0, 7);
+  const [loadedOnce, setLoadedOnce] = useState(false);
+  // starts on load (after the list is in) · skipped / closed → not again for 1 day · the Tour button shows it again
+  const tour = useTour("banking-payment", { auto: loadedOnce });
 
   const load = useCallback(async () => {
     setLoading(true);
     setError("");
     try { setRows(await apiFetch(`${API}?from=${fromMonth}&to=${toMonth}`)); }
     catch (e) { setError(e.message || "Couldn't load payments."); setRows([]); }
-    finally { setLoading(false); }
+    finally { setLoading(false); setLoadedOnce(true); }
   }, [fromMonth, toMonth]);
   useEffect(() => { load(); }, [load, user?.id, user?.caid]);
 
@@ -52,20 +66,23 @@ export default function Payment() {
 
   return (
     <>
-      <SearchCard
-        query={query}
-        setQuery={setQuery}
-        placeholder="Search vendor, transaction # or reference #..."
-        navTabs={BANKING_TABS}
-        actions={[
-          { label: loading ? "Loading…" : "Refresh", icon: "refresh", onClick: load, disabled: loading },
-          { label: "Pay Bill", icon: "plus", variant: "primary", onClick: () => setPicking(true) },
-        ]}
-        sticky
-      />
+      <div data-tour="pay-top" style={{ display: "contents" }}>
+        <SearchCard
+          query={query}
+          setQuery={setQuery}
+          placeholder="Search vendor, transaction # or reference #..."
+          navTabs={BANKING_TABS}
+          actions={[
+            { label: "Tour", onClick: tour.start },
+            { label: loading ? "Loading…" : "Refresh", icon: "refresh", onClick: load, disabled: loading },
+            { label: "Pay Bill", icon: "plus", variant: "primary", onClick: () => setPicking(true) },
+          ]}
+          sticky
+        />
+      </div>
       {error && <div className="alert-error" role="alert">{error} <button className="btn btn-sm" onClick={load}>Try again</button></div>}
-      <p className="muted small" style={{ margin: "0 0 8px" }}>{filtered.length} payment(s) · Total <b className="mono">{n2(total)}</b></p>
-      <div className="sales-table">
+      <p className="muted small" style={{ margin: "0 0 8px" }} data-tour="pay-count">{filtered.length} payment(s) · Total <b className="mono">{n2(total)}</b></p>
+      <div className="sales-table" data-tour="pay-table">
         <DataTable
           bodyHeight={TABLE_HEIGHT}
           columns={columns}
@@ -108,6 +125,7 @@ export default function Payment() {
           onDone={load}
         />
       )}
+      <PageTour open={tour.open} onClose={tour.close} steps={PAYMENT_TOUR} />
       {journal && <JournalModal title={`Journal · ${journal.pvoucher_no}`} url={`${API}/${encodeURIComponent(journal.pvoucher_no)}/journal`} onClose={() => setJournal(null)} />}
     </>
   );

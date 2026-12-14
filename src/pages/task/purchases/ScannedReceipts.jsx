@@ -10,6 +10,18 @@ import { useToast } from "../../../components/Toast";
 import { PURCHASE_TABS } from "../../../components/routesMeta";
 import { useAuth, apiFetch, apiBlob } from "../../../context/AuthContext";
 import Copyable from "../../../components/CopyCell";
+import PageTour, { useTour, byText } from "../../../components/PageTour";
+
+// Purchases scanned receipts tour (parts that are not on the screen are skipped)
+const SCAN_TOUR = [
+    { target: byText('[data-tour="pscan-top"] a', "Scanned"), title: "Scanned Receipts", text: "Receipts and bills uploaded by the client. Scan one to turn it into a vendor bill." },
+    { target: '[data-tour="pscan-top"] input', title: "Search", text: "Type a filename or an invoice no." },
+    { target: '[data-tour="pscan-top"] select', title: "Status", text: "Pending = not made into a bill yet. Confirmed = already has its bill." },
+    { target: byText('[data-tour="pscan-top"] button', "Refresh"), title: "Refresh", text: "Loads the list again (after new receipts were uploaded)." },
+    { target: '[data-tour="pscan-table"] tbody tr .scan-icon, [data-tour="pscan-table"] tbody tr .open-icon', title: "Scan", text: "Reads the receipt and opens a new bill already filled in, with the receipt beside it to check before saving. Already has a bill? This opens it." },
+    { target: '[data-tour="pscan-table"] tbody tr .inv-no-cell', title: "View the file", text: "The file icon shows the receipt (image or PDF) to view or download." },
+    { target: '[data-tour="pscan-table"] thead', title: "Columns", text: "Click a column name to sort. Invoice No is the bill made from the receipt." },
+];
 
 const TABLE_HEIGHT = "calc(100vh - 375px)";
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -74,6 +86,8 @@ export default function ScannedReceipts() {
         match: (r, t) => (status === "" || String(r.trans_status) === status) && [r.filename, r.reference_no, STATUS[r.trans_status]?.label].join(" ").toLowerCase().includes(t),
     });
     const { rows, loading, loadedOnce, error, refresh } = list;
+    // starts on load (after the list is in) · skipped / closed → not again for 1 day · the Tour button shows it again
+    const tour = useTour("purchases-scanned", { auto: loadedOnce });
 
     // read the newest pending receipts ahead (one at a time, max 5); the server keeps the result
     useEffect(() => {
@@ -175,32 +189,35 @@ export default function ScannedReceipts() {
     ];
 
     const actions = [
+        { label: "Tour", onClick: tour.start },
         { label: loading ? "Loading…" : "Refresh", icon: "refresh", onClick: refresh, disabled: loading },
     ];
 
     return (
         <>
-            <SearchCard
-                query={query}
-                setQuery={setQuery}
-                placeholder="Search filename or invoice no..."
-                navTabs={PURCHASE_TABS}
-                actions={actions}
-                extra={
-                    <select className="input" value={status} onChange={(e) => setStatus(e.target.value)} aria-label="Filter by status">
-                        <option value="">All statuses</option>
-                        {Object.entries(STATUS).map(([k, s]) => <option key={k} value={k}>{s.label}</option>)}
-                    </select>
-                }
-                sticky
-            />
+            <div data-tour="pscan-top">
+                <SearchCard
+                    query={query}
+                    setQuery={setQuery}
+                    placeholder="Search filename or invoice no..."
+                    navTabs={PURCHASE_TABS}
+                    actions={actions}
+                    extra={
+                        <select className="input" value={status} onChange={(e) => setStatus(e.target.value)} aria-label="Filter by status">
+                            <option value="">All statuses</option>
+                            {Object.entries(STATUS).map(([k, s]) => <option key={k} value={k}>{s.label}</option>)}
+                        </select>
+                    }
+                    sticky
+                />
+            </div>
 
             {error && (
                 <div className="alert-error" role="alert">
                     {error} <button className="btn btn-sm" onClick={refresh}>Try again</button>
                 </div>
             )}
-            <div className="scanned-table">
+            <div className="scanned-table" data-tour="pscan-table">
                 <ServerDataTable
                     bodyHeight={TABLE_HEIGHT}
                     columns={columns}
@@ -222,6 +239,7 @@ export default function ScannedReceipts() {
                 />
             </div>
             {preview && <ScanPreview row={preview} onClose={() => setPreview(null)} />}
+            <PageTour open={tour.open} onClose={tour.close} steps={SCAN_TOUR} />
         </>
     );
 }

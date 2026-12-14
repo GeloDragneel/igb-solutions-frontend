@@ -11,6 +11,19 @@ import { useAuth, apiFetch } from "../../../context/AuthContext";
 import { usePeriod } from "../../../context/PeriodContext";
 import { TicketViewModal, PoLogsModal } from "./PurchaseOrderDetail";
 import Icon from "../../../components/Icons";
+import PageTour, { useTour, byText } from "../../../components/PageTour";
+
+// Purchase Orders list tour (parts that are not on the screen are skipped)
+const PO_TOUR = [
+    { target: byText('[data-tour="po-top"] a', "Purchase Order"), title: "Purchase Orders", text: "A PO is what you order from a vendor. The goods come in with Receive Inventory; you can pay an advance before that." },
+    { target: '[data-tour="po-top"] input', title: "Search", text: "Type a vendor, a PO no or a document no." },
+    { target: byText('[data-tour="po-top"] button', "Refresh"), title: "Refresh", text: "Loads the list again from the server." },
+    { target: byText('[data-tour="po-top"] button', "Add Purchase Order"), title: "Add Purchase Order", text: "Opens a new PO: vendor, items, qty and price, terms and ship to." },
+    { target: '[data-tour="po-table"] thead', title: "Columns", text: "Click a column name to sort. Status shows OPEN, PARTIALLY RECEIVED, RECEIVED or VOID." },
+    { target: '[data-tour="po-table"] tbody tr', title: "Open a PO", text: "Click a row to open the purchase order." },
+    { target: () => document.querySelector('[data-tour="po-table"] tbody tr td:last-child button'), title: "More for each PO", text: "The ⋮ menu has the Journal, opening the Purchase Order, and the Logs." },
+    { target: () => document.querySelector('[data-tour="po-table"] .table-foot, [data-tour="po-table"] .pager, [data-tour="po-table"] footer'), title: "Pages and Export", text: "Choose how many rows to show, move between pages, or Export CSV to download the whole list." },
+];
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const TABLE_HEIGHT = "calc(100vh - 375px)";
 
@@ -73,6 +86,8 @@ export default function PurchaseOrders() {
         match: (r, t) => [r.customer_name, r.invoice_no, r.document_no, r.status].join(" ").toLowerCase().includes(t),
     });
     const { rows, loading, loadedOnce, error, refresh } = list;
+    // starts on load (after the list is in) · skipped / closed → not again for 1 day · the Tour button shows it again
+    const tour = useTour("purchase-orders", { auto: loadedOnce });
 
     const columns = [
         { key: "customer_name", label: "Vendor", render: (r) => <Trunc text={r.customer_name} className="strong" max={240} /> },
@@ -114,20 +129,23 @@ export default function PurchaseOrders() {
 
     // "Update Declared Month" only when something is ticked
     const actions = [
+        { label: "Tour", onClick: tour.start },
         { label: loading ? "Loading…" : "Refresh", icon: "refresh", onClick: refresh, disabled: loading },
         { label: "Add Purchase Order", icon: "plus", variant: "primary", onClick: () => navigate("/task/purchases/purchase-orders/new", { state: { from: location.pathname } }) },
     ];
 
     return (
         <>
-            <SearchCard
-                query={query}
-                setQuery={setQuery}
-                placeholder="Search vendor, PO or document no..."
-                navTabs={PURCHASE_TABS}
-                actions={actions}
-                sticky
-            />
+            <div data-tour="po-top">
+                <SearchCard
+                    query={query}
+                    setQuery={setQuery}
+                    placeholder="Search vendor, PO or document no..."
+                    navTabs={PURCHASE_TABS}
+                    actions={actions}
+                    sticky
+                />
+            </div>
 
             {error && (
                 <div className="alert-error" role="alert">
@@ -138,7 +156,7 @@ export default function PurchaseOrders() {
             {loading && !loadedOnce ? (
                 <SalesTableSkeleton columns={columns} bodyHeight={TABLE_HEIGHT} />
             ) : (
-                <div className="sales-table">
+                <div className="sales-table" data-tour="po-table">
                     <ServerDataTable
                         bodyHeight={TABLE_HEIGHT}
                         columns={columns}
@@ -164,6 +182,7 @@ export default function PurchaseOrders() {
             {journalFor && <JournalModal invoiceNo={journalFor} onClose={() => setJournalFor(null)} />}
             {ticketFor && <TicketViewModal ticketNo={ticketFor} onClose={() => setTicketFor(null)} />}
             {logsFor && <PoLogsModal poNumber={logsFor} onClose={() => setLogsFor(null)} />}
+            <PageTour open={tour.open} onClose={tour.close} steps={PO_TOUR} />
         </>
     );
 }

@@ -13,6 +13,18 @@ import { useToast } from "../../components/Toast";
 import { useAuth, apiFetch } from "../../context/AuthContext";
 import { usePeriod } from "../../context/PeriodContext";
 import "./GeneralJournalTypes.css";
+import PageTour, { useTour, byText } from "../../components/PageTour";
+
+// General Journal tour (parts that are not on the screen are skipped)
+const GJ_TOUR = [
+  { target: '[data-tour="gj-top"] input', title: "Search", text: "Type a txn no (JE / AJE / CE) or a date." },
+  { target: byText('[data-tour="gj-top"] button', "Refresh"), title: "Refresh", text: "Loads the list again from the server." },
+  { target: byText('[data-tour="gj-top"] button', "Closing Entry"), title: "Closing Entry", text: "Closes every Income Statement account of the year to Retained Earnings (CE-YYYY). It shows in the General Ledger only. A year already closed opens for edit." },
+  { target: byText('[data-tour="gj-top"] button', "Add New"), title: "Add New", text: "A new journal entry: pick Normal or Adjusting, the date, then the GL account, debit and credit per line. It must balance. The reference no. is made when saved." },
+  { target: ".gj-tabs", title: "Entry types", text: "Normal shows in every report. Adjusting shows in the GL, Trial Balance and Working Trial Balance → Adjusting Entries. Closing shows in the GL only." },
+  { target: '[data-tour="gj-table"] thead', title: "Columns", text: "Txn No, type, dates, number of lines, and the debit / credit totals. Depreciation entries come from Fixed Asset Management." },
+  { target: '[data-tour="gj-table"] tbody tr', title: "Edit an entry", text: "Click a row to open it, change the lines and SAVE, or Delete it." },
+];
 
 const API = "/general-journal";
 const ROUTE = "/task/general-journal";
@@ -114,6 +126,9 @@ export default function GeneralJournal() {
   const [closingBusy, setClosingBusy] = useState(false);
   const fromMonth = linkFrom || from.slice(0, 7);
   const toMonth = linkTo || to.slice(0, 7);
+  const [loadedOnce, setLoadedOnce] = useState(false);
+  // starts on load (after the list is in) · skipped / closed → not again for 1 day · the Tour button shows it again
+  const tour = useTour("general-journal", { auto: loadedOnce });
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -125,6 +140,7 @@ export default function GeneralJournal() {
       setRows([]);
     } finally {
       setLoading(false);
+      setLoadedOnce(true);
     }
   }, [fromMonth, toMonth, account]);
 
@@ -218,17 +234,20 @@ export default function GeneralJournal() {
 
   return (
     <>
-      <SearchCard
-        query={query}
-        setQuery={setQuery}
-        placeholder="Search txn no or date..."
-        actions={[
-          { label: loading ? "Loading…" : "Refresh", icon: "refresh", onClick: load, disabled: loading },
-          { label: closingBusy ? "Preparing…" : "Closing Entry", onClick: () => openClosing(), disabled: !accounts || closingBusy },
-          { label: "Add New", icon: "plus", variant: "primary", onClick: openNew, disabled: !accounts },
-        ]}
-        sticky
-      />
+      <div data-tour="gj-top" style={{ display: "contents" }}>
+        <SearchCard
+          query={query}
+          setQuery={setQuery}
+          placeholder="Search txn no or date..."
+          actions={[
+            { label: "Tour", onClick: tour.start },
+            { label: loading ? "Loading…" : "Refresh", icon: "refresh", onClick: load, disabled: loading },
+            { label: closingBusy ? "Preparing…" : "Closing Entry", onClick: () => openClosing(), disabled: !accounts || closingBusy },
+            { label: "Add New", icon: "plus", variant: "primary", onClick: openNew, disabled: !accounts },
+          ]}
+          sticky
+        />
+      </div>
 
       <div className="gj-tabs" role="tablist" aria-label="Entry type">
         {TYPE_TABS.map((t) => (
@@ -252,7 +271,7 @@ export default function GeneralJournal() {
         </div>
       )}
 
-      <div className="sales-table">
+      <div className="sales-table" data-tour="gj-table">
         <DataTable
           bodyHeight={TABLE_HEIGHT}
           columns={columns}
@@ -266,6 +285,7 @@ export default function GeneralJournal() {
         />
       </div>
 
+      <PageTour open={tour.open} onClose={tour.close} steps={GJ_TOUR} />
       {entry && accounts && (
         <EntryModal
           key={entry.closing ? `closing-${entry.year}-${entry.original || "new"}` : `entry-${entry.original || "new"}`}

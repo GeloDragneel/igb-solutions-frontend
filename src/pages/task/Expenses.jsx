@@ -13,6 +13,19 @@ import Form2307Modal from "../../components/invoice/Form2307Modal";
 import InvoiceLogsModal from "../../components/invoice/InvoiceLogsModal";
 import Icon from "../../components/Icons";
 import Copyable from "../../components/CopyCell";
+import PageTour, { useTour, byText } from "../../components/PageTour";
+
+// Expenses list tour (parts that are not on the screen are skipped)
+const EXPENSE_TOUR = [
+  { target: byText('[data-tour="exp-top"] a', "Expense Transaction"), title: "Expenses tabs", text: "Expense Transaction is the list of expense bills (rent, utilities, supplies…). Scanned Receipts and Invalid are on the other tabs." },
+  { target: '[data-tour="exp-top"] input', title: "Search", text: "Type a vendor, a generated no (invoice no) or a document no. The search stays when you come back to this page." },
+  { target: byText('[data-tour="exp-top"] button', "Refresh"), title: "Refresh", text: "Loads the list again from the server (after someone else added or changed an expense)." },
+  { target: byText('[data-tour="exp-top"] button', "Add Expense"), title: "Add Expense", text: "Opens a new expense: vendor, expense accounts, VAT and totals." },
+  { target: '[data-tour="exp-table"] thead', title: "Columns", text: "Click a column name to sort. Status shows PAID, PARTIAL or UNPAID." },
+  { target: '[data-tour="exp-table"] tbody tr', title: "Open an expense", text: "Click a row to open it. Inside it, < and > go to the next and previous expense of this list." },
+  { target: () => document.querySelector('[data-tour="exp-table"] tbody tr td:last-child button'), title: "More for each expense", text: "The ⋮ menu has the Journal (debit / credit), the 2307 and the Logs (who added, changed or voided it)." },
+  { target: () => document.querySelector('[data-tour="exp-table"] .table-foot, [data-tour="exp-table"] .pager, [data-tour="exp-table"] footer'), title: "Pages and Export", text: "Choose how many rows to show, move between pages, or Export CSV to download the whole list." },
+];
 // search text kept per browser tab: survives refresh (F5), going back to the list and switching tabs
 const SEARCH_KEY = "expenses.search";
 const readSearch = () => { try { return sessionStorage.getItem(SEARCH_KEY) || ""; } catch { return ""; } };
@@ -83,6 +96,8 @@ export default function Expenses() {
     match: (r, t) => [r.customer_name, r.invoice_no, r.document_no, r.status, r.account].join(" ").toLowerCase().includes(t),
   });
   const { rows, loading, loadedOnce, error, refresh } = list;
+  // starts on load (after the list is in) · skipped / closed → not again for 1 day · the Tour button shows it again
+  const tour = useTour("expenses-list", { auto: loadedOnce });
 
   const columns = [
     { key: "customer_name", label: "Vendor Name", render: (r) => <Copyable text={r.customer_name}><Trunc text={r.customer_name} className="strong" max={240} /></Copyable> },
@@ -129,20 +144,23 @@ export default function Expenses() {
   ];
 
   const actions = [
+    { label: "Tour", onClick: tour.start },
     { label: loading ? "Loading…" : "Refresh", icon: "refresh", onClick: refresh, disabled: loading },
     { label: "Add Expense", icon: "plus", variant: "primary", onClick: () => navigate("/task/expenses/new", { state: { from: location.pathname } }) },
   ];
 
   return (
     <>
-      <SearchCard
-        query={query}
-        setQuery={setQuery}
-        placeholder="Search vendor, invoice or document no..."
-        navTabs={EXPENSE_TABS}
-        actions={actions}
-        sticky
-      />
+      <div data-tour="exp-top">
+        <SearchCard
+          query={query}
+          setQuery={setQuery}
+          placeholder="Search vendor, invoice or document no..."
+          navTabs={EXPENSE_TABS}
+          actions={actions}
+          sticky
+        />
+      </div>
 
       {error && (
         <div className="alert-error" role="alert">
@@ -153,7 +171,7 @@ export default function Expenses() {
       {loading && !loadedOnce ? (
         <SalesTableSkeleton columns={columns} bodyHeight={TABLE_HEIGHT} />
       ) : (
-        <div className="sales-table">
+        <div className="sales-table" data-tour="exp-table">
           <ServerDataTable
             bodyHeight={TABLE_HEIGHT}
             columns={columns}
@@ -180,6 +198,7 @@ export default function Expenses() {
       {ticketFor && <TicketViewModal ticketNo={ticketFor} onClose={() => setTicketFor(null)} />}
       {form2307For && <Form2307Modal type="expenses" invoiceNo={form2307For} onClose={() => setForm2307For(null)} />}
       {logsFor && <InvoiceLogsModal type="expenses" invoiceNo={logsFor} onClose={() => setLogsFor(null)} />}
+      <PageTour open={tour.open} onClose={tour.close} steps={EXPENSE_TOUR} />
     </>
   );
 }

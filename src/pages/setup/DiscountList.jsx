@@ -6,6 +6,15 @@ import Modal, { Field } from "../../components/Modal";
 import ConfirmDialog from "../../components/ConfirmDialog";
 import { useToast } from "../../components/Toast";
 import { useAuth, apiFetch } from "../../context/AuthContext";
+import PageTour, { useTour, byText } from "../../components/PageTour";
+
+// Discount List tour (parts that are not on the screen are skipped)
+const DL_TOUR = [
+  { target: '[data-tour="dl-top"] input', title: "Search", text: "Type a discount name or value." },
+  { target: byText('[data-tour="dl-top"] button', "Add New"), title: "Add New", text: "A discount and its percent (0–100), e.g. PWD 20% or Senior Citizen 20%. It is the Discount Type picked on invoices." },
+  { target: '[data-tour="dl-table"] thead', title: "Columns", text: "\"Used in invoices\" counts where it is used; one that is used can't be deleted." },
+  { target: '[data-tour="dl-table"] tbody tr', title: "Edit", text: "Click a row to edit or delete it." },
+];
 
 const API = "/discount-list";
 const ROUTE = "/setup/discount-list";
@@ -24,13 +33,16 @@ export default function DiscountList() {
   const [formError, setFormError] = useState("");
   const [saving, setSaving] = useState(false);
   const [toDelete, setToDelete] = useState(null);
+  const [loadedOnce, setLoadedOnce] = useState(false);
+  // starts on load (after the list is in) · skipped / closed → not again for 1 day · the Tour button shows it again
+  const tour = useTour("setup-discount-list", { auto: loadedOnce });
 
   const load = useCallback(async () => {
     setLoading(true);
     setError("");
     try { setRows(await apiFetch(API)); }
     catch (e) { setError(e.message || "Couldn't load discounts."); setRows([]); }
-    finally { setLoading(false); }
+    finally { setLoading(false); setLoadedOnce(true); }
   }, []);
   useEffect(() => { load(); }, [load, user?.id, user?.caid]);
 
@@ -82,20 +94,23 @@ export default function DiscountList() {
 
   return (
     <>
-      <SearchCard
-        query={query}
-        setQuery={setQuery}
-        placeholder="Search discount..."
-        actions={[
-          { label: loading ? "Loading…" : "Refresh", icon: "refresh", onClick: load, disabled: loading },
-          { label: "Add New", icon: "plus", variant: "primary", onClick: () => open(null) },
-        ]}
-        sticky
-      />
+      <div data-tour="dl-top" style={{ display: "contents" }}>
+        <SearchCard
+          query={query}
+          setQuery={setQuery}
+          placeholder="Search discount..."
+          actions={[
+            { label: "Tour", onClick: tour.start },
+            { label: loading ? "Loading…" : "Refresh", icon: "refresh", onClick: load, disabled: loading },
+            { label: "Add New", icon: "plus", variant: "primary", onClick: () => open(null) },
+          ]}
+          sticky
+        />
+      </div>
 
       {error && <div className="alert-error" role="alert">{error} <button className="btn btn-sm" onClick={load}>Try again</button></div>}
 
-      <div className="sales-table">
+      <div className="sales-table" data-tour="dl-table">
         <DataTable
           bodyHeight={TABLE_HEIGHT}
           columns={columns}
@@ -108,6 +123,7 @@ export default function DiscountList() {
         />
       </div>
 
+      <PageTour open={tour.open} onClose={tour.close} steps={DL_TOUR} />
       {form && (
         <Modal
           title={form.id ? "Edit Discount" : "Add Discount"}

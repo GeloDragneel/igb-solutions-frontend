@@ -13,6 +13,17 @@ import { useToast } from "../../../components/Toast";
 import { useAuth, apiFetch } from "../../../context/AuthContext";
 import { usePeriod } from "../../../context/PeriodContext";
 import { BANKING_TABS, JournalModal, fmtDay, n2, today } from "./bankingShared";
+import PageTour, { useTour, byText } from "../../../components/PageTour";
+
+// Petty Cash tour (parts that are not on the screen are skipped)
+const PETTY_TOUR = [
+  { target: byText('[data-tour="pc-top"] button', "New Fund"), title: "New Fund", text: "Set up a petty cash fund: its Petty Cash account, the amount and the bank it comes from (posted to the General Journal)." },
+  { target: '[data-tour="pc-funds"]', title: "Funds", text: "Cash on hand of each fund and what is not replenished yet. Click a fund to show only its vouchers; Edit changes it, Replenish refills it." },
+  { target: byText('[data-tour="pc-top"] button', "New Voucher"), title: "New Voucher", text: "A petty cash voucher (PCV): payee, expense account and amount. It lowers the cash on hand." },
+  { target: '[data-tour="pc-view"]', title: "Vouchers or history", text: "Vouchers lists the PCVs (filter by status). Fund & Replenishments lists the set-ups and refills with their journal." },
+  { target: '[data-tour="pc-table"] tbody tr', title: "A voucher", text: "Click an unreplenished voucher to edit it. The ⋮ menu has Void and the replenishment journal." },
+  { target: '[data-tour="pc-top"] input', title: "Search", text: "Type a PCV #, payee or account." },
+];
 
 const API = "/banking/petty-cash";
 const TABLE_HEIGHT = "calc(100vh - 520px)";
@@ -42,6 +53,8 @@ export default function PettyCash() {
 
   const fromMonth = from.slice(0, 7);
   const toMonth = to.slice(0, 7);
+  // starts on load (after the funds are in) · skipped / closed → not again for 1 day · the Tour button shows it again
+  const tour = useTour("banking-petty-cash", { auto: !!overview && !loading });
 
   const loadOverview = useCallback(async () => {
     try { setOverview(await apiFetch(API)); }
@@ -125,18 +138,21 @@ export default function PettyCash() {
 
   return (
     <>
-      <SearchCard
-        query={query}
-        setQuery={setQuery}
-        placeholder={view === "vouchers" ? "Search PCV #, payee, account..." : "Search transaction #, remarks..."}
-        navTabs={BANKING_TABS}
-        actions={[
-          { label: loading ? "Loading…" : "Refresh", icon: "refresh", onClick: reload, disabled: loading },
-          { label: "New Fund", icon: "plus", onClick: () => setFundForm({ id: null, name: "", custodian: "", account_code: "", fund_amount: "", is_active: true, bank_account: "", txn_date: today(), reference: "", original: 0 }), disabled: !overview },
-          { label: "New Voucher", icon: "plus", variant: "primary", onClick: () => newVoucher(funds.find((f) => String(f.id) === String(fundId))), disabled: !activeFunds.length },
-        ]}
-        sticky
-      />
+      <div data-tour="pc-top" style={{ display: "contents" }}>
+        <SearchCard
+          query={query}
+          setQuery={setQuery}
+          placeholder={view === "vouchers" ? "Search PCV #, payee, account..." : "Search transaction #, remarks..."}
+          navTabs={BANKING_TABS}
+          actions={[
+            { label: "Tour", onClick: tour.start },
+            { label: loading ? "Loading…" : "Refresh", icon: "refresh", onClick: reload, disabled: loading },
+            { label: "New Fund", icon: "plus", onClick: () => setFundForm({ id: null, name: "", custodian: "", account_code: "", fund_amount: "", is_active: true, bank_account: "", txn_date: today(), reference: "", original: 0 }), disabled: !overview },
+            { label: "New Voucher", icon: "plus", variant: "primary", onClick: () => newVoucher(funds.find((f) => String(f.id) === String(fundId))), disabled: !activeFunds.length },
+          ]}
+          sticky
+        />
+      </div>
 
       {error && <div className="alert-error" role="alert">{error}</div>}
 
@@ -149,7 +165,7 @@ export default function PettyCash() {
         </div>
       )}
       {funds.length > 0 && (
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(260px, 1fr))", gap: 12, marginBottom: 12 }}>
+        <div data-tour="pc-funds" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(260px, 1fr))", gap: 12, marginBottom: 12 }}>
           {[{ id: "", name: "All funds" }, ...funds].map((f) => {
             const all = f.id === "";
             const fa = all ? funds.filter((x) => x.is_active).reduce((n, x) => n + x.fund_amount, 0) : f.fund_amount;
@@ -188,7 +204,7 @@ export default function PettyCash() {
 
       {/* ---------- list switch ---------- */}
       {funds.length > 0 && (
-        <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", marginBottom: 8 }}>
+        <div data-tour="pc-view" style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", marginBottom: 8 }}>
           {[["vouchers", "Vouchers"], ["history", "Fund & Replenishments"]].map(([v, l]) => (
             <button key={v} className={`btn btn-sm${view === v ? " btn-primary" : ""}`} onClick={() => setView(v)}>{l}</button>
           ))}
@@ -204,7 +220,7 @@ export default function PettyCash() {
       )}
 
       {funds.length > 0 && (
-        <div className="sales-table">
+        <div className="sales-table" data-tour="pc-table">
           {view === "vouchers" ? (
             <DataTable
               bodyHeight={TABLE_HEIGHT}
@@ -237,6 +253,7 @@ export default function PettyCash() {
         </div>
       )}
 
+      <PageTour open={tour.open} onClose={tour.close} steps={PETTY_TOUR} />
       {fundForm && <FundModal initial={fundForm} accOpts={accOpts} onClose={() => setFundForm(null)} onSaved={(m) => { setFundForm(null); notify(m); reload(); }} />}
       {voucher && <VoucherModal initial={voucher} funds={activeFunds} accOpts={accOpts} onClose={() => setVoucher(null)} onSaved={(m) => { setVoucher(null); notify(m); reload(); }} />}
       {replenish && <ReplenishModal fund={replenish} accOpts={accOpts} onClose={() => setReplenish(null)} onDone={(m) => { setReplenish(null); notify(m); reload(); }} />}

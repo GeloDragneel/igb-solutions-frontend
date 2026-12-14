@@ -18,6 +18,19 @@ import { usePeriod } from "../../../context/PeriodContext";
 import { auditTone } from "../Purchases";
 import { ProductForm } from "../../setup/Product";
 import { AccountForm } from "../../setup/ChartOfAccounts";
+import PageTour, { useTour } from "../../../components/PageTour";
+
+// Purchase Order tour (parts that are not on the screen are skipped)
+const col = (n) => () => document.querySelectorAll(".inv-fields .inv-col")[n] || null;
+const PO_DETAIL_TOUR = [
+    { target: ".inv-head", title: "The purchase order", text: "NEW until it is saved, then SAVED. Saving a PO doesn't add stock yet; that happens in Receive Inventory." },
+    { target: col(0), title: "Vendor and terms", text: "Pick the vendor. The address and TIN fill in by themselves. Choose the Payment Terms and Shipping Terms." },
+    { target: col(1), title: "Date and currency", text: "PO Date, the currency and exchange rate (only for foreign vendors), the PO Status and Remarks." },
+    { target: col(2), title: "PO details", text: "PO Number, Ship To, Delivery Method, the Cash / Bank / AP account and the attachment." },
+    { target: ".inv-lines", title: "Items", text: "One row per item you order: item, unit, qty and price. VAT and the line total are worked out for you." },
+    { target: ".inv-summary", title: "Totals", text: "Sub Total, Input VAT and Total, with the 2307 ATC and discount if any." },
+    { target: ".inv-actions", title: "Save", text: "SAVE records the PO. After that, receive the goods in Receive Inventory and pay from the PO list." },
+];
 
 /* =========================================================
    Lists for this page (vendors, items, purchase order accounts, ATC ...)
@@ -254,6 +267,8 @@ export default function PurchaseOrderDetail() {
    Form
 ========================================================= */
 function InvoiceForm({ lookups, setLookups, data, onReload }) {
+    // starts every time the page loads · skipped / closed → not again for 1 day · the Tour button shows it again
+    const tour = useTour("purchase-order-detail", { auto: true });
     const navigate = useNavigate();
     const location = useLocation();
     const notify = useToast();
@@ -790,6 +805,7 @@ function InvoiceForm({ lookups, setLookups, data, onReload }) {
 
     return (
         <>
+            <PageTour open={tour.open} onClose={tour.close} steps={PO_DETAIL_TOUR} />
             <div className="inv-shell">
                 <section className="card inv-card">
                     {/* ---------- fixed header ---------- */}
@@ -826,6 +842,7 @@ function InvoiceForm({ lookups, setLookups, data, onReload }) {
                                     </div>
                                 </>
                             )}
+                            <button type="button" className="btn btn-sm" onClick={tour.start} title="A short tour of this page">Tour</button>
                             <button className="icon-btn ghost" onClick={() => navigate(backTo)} aria-label="Close">
                                 <Icon name="x" />
                             </button>

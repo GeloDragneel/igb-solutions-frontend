@@ -7,6 +7,15 @@ import Modal, { Field } from "../../components/Modal";
 import ConfirmDialog from "../../components/ConfirmDialog";
 import { useToast } from "../../components/Toast";
 import { useAuth, apiFetch } from "../../context/AuthContext";
+import PageTour, { useTour, byText } from "../../components/PageTour";
+
+// Store / Warehouse tour (parts that are not on the screen are skipped)
+const SW_TOUR = [
+  { target: '[data-tour="sw-top"] input', title: "Search", text: "Type a code, a name or Store / Warehouse." },
+  { target: byText('[data-tour="sw-top"] button', "deleted"), title: "Show deleted", text: "Shows the deleted ones too, so you can restore them." },
+  { target: byText('[data-tour="sw-top"] button', "Add New"), title: "Add New", text: "Type (Store or Warehouse), code and name. It is the Location picked in Receive Inventory and transfers." },
+  { target: '[data-tour="sw-table"] tbody tr', title: "Edit", text: "Click a row to edit or delete it. Deleting only hides it; old receipts keep it." },
+];
 
 const API = "/store-warehouse";
 const ROUTE = "/setup/store-warehouse";
@@ -25,13 +34,16 @@ export default function StoreWarehouse() {
   const [formError, setFormError] = useState("");
   const [saving, setSaving] = useState(false);
   const [toDelete, setToDelete] = useState(null);
+  const [loadedOnce, setLoadedOnce] = useState(false);
+  // starts on load (after the list is in) · skipped / closed → not again for 1 day · the Tour button shows it again
+  const tour = useTour("setup-store-warehouse", { auto: loadedOnce });
 
   const load = useCallback(async () => {
     setLoading(true);
     setError("");
     try { setRows(await apiFetch(`${API}${showInactive ? "?inactive=1" : ""}`)); }
     catch (e) { setError(e.message || "Couldn't load stores / warehouses."); setRows([]); }
-    finally { setLoading(false); }
+    finally { setLoading(false); setLoadedOnce(true); }
   }, [showInactive]);
   useEffect(() => { load(); }, [load, user?.id, user?.caid]);
 
@@ -89,21 +101,24 @@ export default function StoreWarehouse() {
 
   return (
     <>
-      <SearchCard
-        query={query}
-        setQuery={setQuery}
-        placeholder="Search code, name or type..."
-        actions={[
-          { label: showInactive ? "Hide deleted" : "Show deleted", icon: "filter", onClick: () => setShowInactive((v) => !v) },
-          { label: loading ? "Loading…" : "Refresh", icon: "refresh", onClick: load, disabled: loading },
-          { label: "Add New", icon: "plus", variant: "primary", onClick: () => open(null) },
-        ]}
-        sticky
-      />
+      <div data-tour="sw-top" style={{ display: "contents" }}>
+        <SearchCard
+          query={query}
+          setQuery={setQuery}
+          placeholder="Search code, name or type..."
+          actions={[
+            { label: "Tour", onClick: tour.start },
+            { label: showInactive ? "Hide deleted" : "Show deleted", icon: "filter", onClick: () => setShowInactive((v) => !v) },
+            { label: loading ? "Loading…" : "Refresh", icon: "refresh", onClick: load, disabled: loading },
+            { label: "Add New", icon: "plus", variant: "primary", onClick: () => open(null) },
+          ]}
+          sticky
+        />
+      </div>
 
       {error && <div className="alert-error" role="alert">{error} <button className="btn btn-sm" onClick={load}>Try again</button></div>}
 
-      <div className="sales-table">
+      <div className="sales-table" data-tour="sw-table">
         <DataTable
           bodyHeight={TABLE_HEIGHT}
           columns={columns}
@@ -118,6 +133,7 @@ export default function StoreWarehouse() {
         />
       </div>
 
+      <PageTour open={tour.open} onClose={tour.close} steps={SW_TOUR} />
       {form && (
         <Modal
           title={form.id ? "Edit Store / Warehouse" : "Add Store / Warehouse"}

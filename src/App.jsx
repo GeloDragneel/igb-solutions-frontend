@@ -44,8 +44,7 @@ import ExportationDetail from "./pages/task/exportation/ExportationDetail";
 import Inventory from "./pages/task/Inventory";
 import ReceiveInventoryDetail from "./pages/task/inventory/ReceiveInventoryDetail";
 import {
-  InventoryStocks, InventoryVariance, InventoryAdjustment, InventoryInternalTransfer,
-  InventoryAdjustmentDetail
+  InventoryStocks, InventoryVariance, InventoryInternalTransfer
 } from "./pages/task/inventory/InventoryTabs";
 import InventorySettings from "./pages/task/inventory/InventorySettings";
 
@@ -198,10 +197,8 @@ const PAGES = {
   "/task/inventory": Inventory,
   "/task/inventory/receive/:id": ReceiveInventoryDetail,
   "/task/inventory/stocks": InventoryStocks,
-  "/task/inventory/variance": InventoryVariance,
-  "/task/inventory/adjustment": InventoryAdjustment,
+  "/task/inventory/adjustment": InventoryVariance,
   "/task/inventory/internal-transfer": InventoryInternalTransfer,
-  "/task/inventory/adjustment/:id": InventoryAdjustmentDetail,
   "/task/inventory/settings": InventorySettings,
 
   "/task/general-journal": GeneralJournal,

@@ -9,6 +9,19 @@ import Icon from "../../components/Icons";
 import { ACCOUNT_TYPES } from "../../data/sampleData";
 import { apiFetch, useAuth } from "../../context/AuthContext";
 import { useLookups } from "../../context/LookupsContext";
+import PageTour, { useTour, byText } from "../../components/PageTour";
+
+// Charts of Account tour (parts that are not on the screen are skipped)
+const COA_TOUR = [
+    { target: '[data-tour="coa-top"] input', title: "Search", text: "Type a code or an account name. The matches show with their parent accounts." },
+    { target: '[data-tour="coa-type"]', title: "Type", text: "Show only Asset, Liability, Equity, Revenue, Cost of Sales or Expense accounts." },
+    { target: byText('[data-tour="coa-top"] button', "Beginning Balances"), title: "Beginning Balances", text: "The opening debit / credit of each account as of a declared month. The reports start from these." },
+    { target: byText('[data-tour="coa-top"] button', "Export Excel"), title: "Export Excel", text: "Downloads the chart as it is shown (search and type filter applied), headers in bold." },
+    { target: byText('[data-tour="coa-top"] button', "Add Account"), title: "Add Account", text: "A new account: code, name, parent account and type. A sub-account takes the type of its parent." },
+    { target: ".coa-summary", title: "Counts", text: "Headers group accounts; posting accounts are the ones used on transactions." },
+    { target: ".coa-table tbody tr .tree-toggle:not(.placeholder)", title: "Open a header", text: "Click the arrow (or the header's name) to show its sub-accounts. What you open is remembered." },
+    { target: ".coa-table tbody tr td:last-child button", title: "More", text: "The ⋮ menu has Add sub-account, Edit and Delete (only when it has no sub-accounts)." },
+];
 
 // Debit-normal types; the rest are credit-normal
 const DEBIT_TYPES = ["Asset", "Expense", "Cost of Sales"];
@@ -42,6 +55,9 @@ export default function ChartOfAccounts() {
     const [form, setForm] = useState(null); // { record } or { parent }
     const [confirm, setConfirm] = useState(null); // account to delete
     const [showBeg, setShowBeg] = useState(false); // Beginning Balances popup
+    const [loadedOnce, setLoadedOnce] = useState(false);
+    // starts on load (after the list is in) · skipped / closed → not again for 1 day · the Tour button shows it again
+    const tour = useTour("setup-chart-of-accounts", { auto: loadedOnce });
 
     const load = useCallback(async () => {
         setLoading(true);
@@ -52,6 +68,7 @@ export default function ChartOfAccounts() {
             setLoadError(e.message || "Couldn't load the chart of accounts.");
         } finally {
             setLoading(false);
+            setLoadedOnce(true);
         }
     }, []);
 
@@ -277,25 +294,28 @@ export default function ChartOfAccounts() {
 
     return (
         <>
-            <SearchCard
-                query={query} setQuery={setQuery} placeholder="Search code or account name..."
-                extra={
-                    <div style={{ width: 190 }}>
-                        <SearchSelect
-                            value={type}
-                            onChange={setType}
-                            options={[{ value: "", label: "All types" }, ...typeOptions.map((t) => ({ value: t, label: t }))]}
-                            aria-label="Filter by type"
-                        />
-                    </div>
-                }
-                actions={[
-                    { label: "Beginning Balances", icon: "calendar", onClick: () => setShowBeg(true), disabled: loading || !accounts.length },
-                    { label: exporting ? "Exporting…" : "Export Excel", icon: "download", onClick: exportExcel, disabled: exporting || loading },
-                    { label: "Add Account", icon: "plus", variant: "primary", onClick: () => setForm({ parent: null }) },
-                ]}
-                sticky
-            />
+            <div data-tour="coa-top" style={{ display: "contents" }}>
+                <SearchCard
+                    query={query} setQuery={setQuery} placeholder="Search code or account name..."
+                    extra={
+                        <div style={{ width: 190 }} data-tour="coa-type">
+                            <SearchSelect
+                                value={type}
+                                onChange={setType}
+                                options={[{ value: "", label: "All types" }, ...typeOptions.map((t) => ({ value: t, label: t }))]}
+                                aria-label="Filter by type"
+                            />
+                        </div>
+                    }
+                    actions={[
+                        { label: "Tour", onClick: tour.start },
+                        { label: "Beginning Balances", icon: "calendar", onClick: () => setShowBeg(true), disabled: loading || !accounts.length },
+                        { label: exporting ? "Exporting…" : "Export Excel", icon: "download", onClick: exportExcel, disabled: exporting || loading },
+                        { label: "Add Account", icon: "plus", variant: "primary", onClick: () => setForm({ parent: null }) },
+                    ]}
+                    sticky
+                />
+            </div>
 
             {loadError && (
                 <div className="alert-error" role="alert">
@@ -431,6 +451,7 @@ export default function ChartOfAccounts() {
                 />
             )}
 
+            <PageTour open={tour.open} onClose={tour.close} steps={COA_TOUR} />
             {showBeg && <AccountBegModal accounts={accounts} typeOf={typeOf} onClose={() => setShowBeg(false)} />}
 
             {confirm && (

@@ -10,6 +10,22 @@ import { BANKING_TABS } from "./bankingShared";
 import { apiFetch } from "../../../context/AuthContext";
 import { usePeriod } from "../../../context/PeriodContext";
 import "./Memos.css";
+import PageTour, { useTour, byText } from "../../../components/PageTour";
+
+// Credit / Debit Memo tour (parts that are not on the screen are skipped)
+const memoTour = (type, title) => [
+    { target: '[data-tour="memo-top"] input', title: "Search", text: `Type a ${type} no, a customer${type === "DM" ? " / supplier" : ""}, an invoice no or a reason.` },
+    { target: byText('[data-tour="memo-top"] button', "Refresh"), title: "Refresh", text: "Loads the list again from the server." },
+    {
+        target: byText('[data-tour="memo-top"] button', `Add ${title}`), title: `Add ${title}`,
+        text: type === "CM"
+            ? "Customer return or discount: pick the customer and the sales invoice, then type the qty per line. It lowers AR and Output VAT; returned goods go back into stock."
+            : "For a customer (extra charge, raises AR) or a supplier (return / deduction on a bill, lowers AP). Pick the name and the invoice or bill, then the lines.",
+    },
+    { target: '[data-tour="memo-table"] thead', title: "Columns", text: "Net, VAT and Total of each memo. The declared month is the memo date's month." },
+    { target: '[data-tour="memo-table"] tbody tr', title: "Journal", text: "Click a row to see its journal entry (and the stock it moved)." },
+    { target: () => document.querySelector('[data-tour="memo-table"] tbody tr td:last-child button'), title: "More", text: "The ⋮ menu has the Journal and Void (the invoice balance and the stock go back)." },
+];
 
 /* Banking → Credit Memo / Debit Memo
      CM  customer   return / discount on a sales invoice        (lowers AR + Output VAT, returned goods back in stock)
@@ -69,6 +85,10 @@ export default function Memos({ type = "CM" }) {
     const [form, setForm] = useState(false);
     const [journalFor, setJournalFor] = useState(null);
     const [voiding, setVoiding] = useState(null);
+    const [loadedOnce, setLoadedOnce] = useState(false);
+    // starts on load (after the list is in) · skipped / closed → not again for 1 day · the Tour button shows it again
+    const tour = useTour(type === "CM" ? "banking-credit-memo" : "banking-debit-memo", { auto: loadedOnce });
+    const tourSteps = useMemo(() => memoTour(type, title), [type, title]);
 
     const load = useCallback(async () => {
         setLoading(true);
@@ -79,6 +99,7 @@ export default function Memos({ type = "CM" }) {
             setError(e.message || "Could not load the memos.");
         } finally {
             setLoading(false);
+            setLoadedOnce(true);
         }
     }, [type, fromMonth, toMonth]);
     useEffect(() => { load(); }, [load]);
@@ -123,14 +144,17 @@ export default function Memos({ type = "CM" }) {
     ];
 
     const actions = [
+        { label: "Tour", onClick: tour.start },
         { label: loading ? "Loading…" : "Refresh", icon: "refresh", onClick: load, disabled: loading },
         { label: `Add ${title}`, icon: "plus", variant: "primary", onClick: () => setForm(true) },
     ];
 
     return (
         <>
-            <SearchCard query={query} setQuery={setQuery} placeholder={`Search ${title.toLowerCase()}, customer, invoice...`}
-                navTabs={BANKING_TABS} actions={actions} sticky />
+            <div data-tour="memo-top" style={{ display: "contents" }}>
+                <SearchCard query={query} setQuery={setQuery} placeholder={`Search ${title.toLowerCase()}, customer, invoice...`}
+                    navTabs={BANKING_TABS} actions={actions} sticky />
+            </div>
 
             {error && (
                 <div className="alert-error" role="alert">
@@ -138,7 +162,7 @@ export default function Memos({ type = "CM" }) {
                 </div>
             )}
 
-            <div className="sales-table">
+            <div className="sales-table" data-tour="memo-table">
                 <DataTable
                     bodyHeight={TABLE_HEIGHT}
                     columns={columns}
@@ -155,6 +179,7 @@ export default function Memos({ type = "CM" }) {
 
             {form && <MemoForm type={type} onClose={() => setForm(false)} onSaved={() => { setForm(false); load(); }} />}
             {journalFor && <MemoJournal no={journalFor} onClose={() => setJournalFor(null)} />}
+            <PageTour open={tour.open} onClose={tour.close} steps={tourSteps} />
             {voiding && (
                 <ConfirmDialog
                     title={`Void ${voiding}?`}

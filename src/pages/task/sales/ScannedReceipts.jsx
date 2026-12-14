@@ -11,6 +11,18 @@ import { SALES_TABS } from "../../../components/routesMeta";
 import { useAuth, apiFetch, apiBlob, apiForm } from "../../../context/AuthContext";
 import Copyable from "../../../components/CopyCell";
 import "./ReaderResult.css";
+import PageTour, { useTour, byText } from "../../../components/PageTour";
+
+// Scanned Receipts tour (parts that are not on the screen are skipped)
+const SCAN_TOUR = [
+    { target: byText('[data-tour="scan-top"] a', "Scanned"), title: "Scanned Receipts", text: "The receipts uploaded for this business. Each one is turned into a sales invoice with Scan." },
+    { target: '[data-tour="scan-top"] input', title: "Search", text: "Type a file name or an invoice no." },
+    { target: '[data-tour="scan-top"] select', title: "Status", text: "Pending = not made into an invoice yet. Confirmed = already has its invoice." },
+    { target: byText('[data-tour="scan-top"] button', "Refresh"), title: "Refresh", text: "Loads the list again (new uploads show up)." },
+    { target: () => document.querySelector('[data-tour="scan-table"] tbody tr .scan-icon, [data-tour="scan-table"] tbody tr .open-icon'), title: "Scan", text: "Reads the receipt and opens a new sales invoice already filled in: customer, document no, date and items. Check it, then save. A receipt that already has its invoice shows Open instead." },
+    { target: () => document.querySelector('[data-tour="scan-table"] tbody tr .inv-no-cell'), title: "View the file", text: "Click the file icon to see the receipt (image or PDF), download it or open it in a new tab." },
+    { target: '[data-tour="scan-table"] thead', title: "Columns", text: "Status, the Invoice No made from the receipt, and when it was added / updated. Click a column name to sort." },
+];
 
 const TABLE_HEIGHT = "calc(100vh - 375px)";
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -76,6 +88,8 @@ export default function ScannedReceipts() {
         match: (r, t) => (status === "" || String(r.trans_status) === status) && [r.filename, r.reference_no, STATUS[r.trans_status]?.label].join(" ").toLowerCase().includes(t),
     });
     const { rows, loading, loadedOnce, error, refresh } = list;   // Refresh = clear the cache + load again
+    // starts by itself when the page loads (not again for 1 day after it is closed) · the Tour button shows it again
+    const tour = useTour("sales-scanned", { auto: loadedOnce });
 
     // read the newest pending receipts ahead (one at a time, max 5); the server keeps the result
     // – off for now: Scan uses the IGB Receipt Reader (test popup), not this read
@@ -230,32 +244,35 @@ export default function ScannedReceipts() {
     ];
 
     const actions = [
+        { label: "Tour", onClick: tour.start },
         { label: loading ? "Loading…" : "Refresh", icon: "refresh", onClick: refresh, disabled: loading },
     ];
 
     return (
         <>
-            <SearchCard
-                query={query}
-                setQuery={setQuery}
-                placeholder="Search filename or invoice no..."
-                navTabs={SALES_TABS}
-                actions={actions}
-                extra={
-                    <select className="input" value={status} onChange={(e) => setStatus(e.target.value)} aria-label="Filter by status">
-                        <option value="">All statuses</option>
-                        {Object.entries(STATUS).map(([k, s]) => <option key={k} value={k}>{s.label}</option>)}
-                    </select>
-                }
-                sticky
-            />
+            <div data-tour="scan-top">
+                <SearchCard
+                    query={query}
+                    setQuery={setQuery}
+                    placeholder="Search filename or invoice no..."
+                    navTabs={SALES_TABS}
+                    actions={actions}
+                    extra={
+                        <select className="input" value={status} onChange={(e) => setStatus(e.target.value)} aria-label="Filter by status">
+                            <option value="">All statuses</option>
+                            {Object.entries(STATUS).map(([k, s]) => <option key={k} value={k}>{s.label}</option>)}
+                        </select>
+                    }
+                    sticky
+                />
+            </div>
 
             {error && (
                 <div className="alert-error" role="alert">
                     {error} <button className="btn btn-sm" onClick={refresh}>Try again</button>
                 </div>
             )}
-            <div className="scanned-table">
+            <div className="scanned-table" data-tour="scan-table">
                 <ServerDataTable
                     bodyHeight={TABLE_HEIGHT}
                     columns={columns}
@@ -277,6 +294,7 @@ export default function ScannedReceipts() {
                 />
             </div>
             {preview && <ScanPreview row={preview} onClose={() => setPreview(null)} />}
+            <PageTour open={tour.open} onClose={tour.close} steps={SCAN_TOUR} />
             {/* reader popup (test) – off: Scan opens the invoice filled in
             {readResult && <ReaderResult row={readResult.row} data={readResult.data} blob={readResult.blob} onClose={() => setReadResult(null)} />} */}
         </>

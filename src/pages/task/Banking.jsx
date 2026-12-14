@@ -8,6 +8,18 @@ import { useAuth, apiFetch } from "../../context/AuthContext";
 import { usePeriod } from "../../context/PeriodContext";
 import { BANKING_TABS, JournalModal, TABLE_HEIGHT, fmtDay, n2 } from "./banking/bankingShared";
 import ReceiveMoneyModal from "../../components/payments/ReceiveMoneyModal";
+import PageTour, { useTour, byText } from "../../components/PageTour";
+
+// Collection tour (parts that are not on the screen are skipped)
+const COLLECTION_TOUR = [
+  { target: '[data-tour="col-top"] a', title: "Banking tabs", text: "Collection = money received from customers. Payment, Petty Cash, Bank Reconciliation, Credit Memo and Debit Memo are on the other tabs." },
+  { target: '[data-tour="col-top"] input', title: "Search", text: "Type a customer, a transaction # (RV) or an invoice #." },
+  { target: byText('[data-tour="col-top"] button', "Refresh"), title: "Refresh", text: "Loads the list again from the server." },
+  { target: byText('[data-tour="col-top"] button', "Receive Money"), title: "Receive Money", text: "Lists the unpaid sales invoices of any month. Pick one to record the payment (cash, check or bank) and the 2307 withholding." },
+  { target: '[data-tour="col-count"]', title: "Count and total", text: "How many collections are shown and their total." },
+  { target: '[data-tour="col-table"] tbody tr', title: "Open a collection", text: "Click a row to see the invoices it paid." },
+  { target: () => document.querySelector('[data-tour="col-table"] tbody tr td:last-child button'), title: "More", text: "The ⋮ menu has the Details and the Journal entry." },
+];
 
 const API = "/banking/collections";
 
@@ -25,13 +37,16 @@ export default function Banking() {
   const [lookups, setLookups] = useState(null);      // accounts + ATC for the Receive Money popup
   const fromMonth = from.slice(0, 7);
   const toMonth = to.slice(0, 7);
+  const [loadedOnce, setLoadedOnce] = useState(false);
+  // starts on load (after the list is in) · skipped / closed → not again for 1 day · the Tour button shows it again
+  const tour = useTour("banking-collection", { auto: loadedOnce });
 
   const load = useCallback(async () => {
     setLoading(true);
     setError("");
     try { setRows(await apiFetch(`${API}?from=${fromMonth}&to=${toMonth}`)); }
     catch (e) { setError(e.message || "Couldn't load collections."); setRows([]); }
-    finally { setLoading(false); }
+    finally { setLoading(false); setLoadedOnce(true); }
   }, [fromMonth, toMonth]);
   useEffect(() => { load(); }, [load, user?.id, user?.caid]);
 
@@ -52,26 +67,29 @@ export default function Banking() {
 
   return (
     <>
-      <SearchCard
-        query={query}
-        setQuery={setQuery}
-        placeholder="Search customer, transaction # or invoice #..."
-        navTabs={BANKING_TABS}
-        actions={[
-          { label: loading ? "Loading…" : "Refresh", icon: "refresh", onClick: load, disabled: loading },
-          {
-            label: "Receive Money", icon: "plus", variant: "primary",
-            onClick: () => {
-              setPicking(true);
-              if (!lookups) apiFetch("/sales/lookups").then(setLookups).catch(() => setLookups({ accounts: [], atc: [] }));
+      <div data-tour="col-top" style={{ display: "contents" }}>
+        <SearchCard
+          query={query}
+          setQuery={setQuery}
+          placeholder="Search customer, transaction # or invoice #..."
+          navTabs={BANKING_TABS}
+          actions={[
+            { label: "Tour", onClick: tour.start },
+            { label: loading ? "Loading…" : "Refresh", icon: "refresh", onClick: load, disabled: loading },
+            {
+              label: "Receive Money", icon: "plus", variant: "primary",
+              onClick: () => {
+                setPicking(true);
+                if (!lookups) apiFetch("/sales/lookups").then(setLookups).catch(() => setLookups({ accounts: [], atc: [] }));
+              },
             },
-          },
-        ]}
-        sticky
-      />
+          ]}
+          sticky
+        />
+      </div>
       {error && <div className="alert-error" role="alert">{error} <button className="btn btn-sm" onClick={load}>Try again</button></div>}
-      <p className="muted small" style={{ margin: "0 0 8px" }}>{filtered.length} collection(s) · Total <b className="mono">{n2(total)}</b></p>
-      <div className="sales-table">
+      <p className="muted small" style={{ margin: "0 0 8px" }} data-tour="col-count">{filtered.length} collection(s) · Total <b className="mono">{n2(total)}</b></p>
+      <div className="sales-table" data-tour="col-table">
         <DataTable
           bodyHeight={TABLE_HEIGHT}
           columns={columns}
@@ -106,6 +124,7 @@ export default function Banking() {
           onDone={load}
         />
       )}
+      <PageTour open={tour.open} onClose={tour.close} steps={COLLECTION_TOUR} />
       {journal && <JournalModal title={`Journal · ${journal.rvoucher_no}`} url={`${API}/${encodeURIComponent(journal.rvoucher_no)}/journal`} onClose={() => setJournal(null)} />}
     </>
   );

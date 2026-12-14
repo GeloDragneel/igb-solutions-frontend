@@ -11,6 +11,20 @@ import { useToast } from "../../../components/Toast";
 import { useAuth, apiFetch, apiForm } from "../../../context/AuthContext";
 import { BANKING_TABS, fmtDay, n2, today } from "./bankingShared";
 import "./BankRecon.css";
+import PageTour, { useTour, byText } from "../../../components/PageTour";
+
+// Bank Reconciliation tour (follows the step on screen; parts that are not on the screen are skipped)
+const RECON_TOUR = [
+    { target: ".brc-steps", title: "3 steps", text: "1 · enter the statement, 2 · tick the transactions that are on it, 3 · reconciled." },
+    { target: ".brc-upbox", title: "Upload the statement", text: "A photo, PDF, CSV or Excel of the passbook / statement: the ending balance and date are filled in and the matching transactions are ticked for you." },
+    { target: ".brc-setup-grid", title: "Account and balances", text: "Pick the bank / cash account, then the statement's ending date and ending balance. The beginning balance comes from the last reconciliation." },
+    { target: ".brc-check", title: "Bank charges and interest", text: "Tick this when the statement shows a service charge or interest that is not in the books yet; they are posted when you finish." },
+    { target: ".brc-go", title: "Start", text: "Goes to the matching step (or back to your saved draft)." },
+    { target: ".brc-meter", title: "Difference", text: "Statement balance vs. cleared balance. Keep ticking until the Difference is 0.00." },
+    { target: ".brc-match", title: "Tick the transactions", text: "Click each row that is on the statement. Payments / Deposits / All filter the list; type an amount in the search to find it fast." },
+    { target: ".brc-foot", title: "Save or finish", text: "Save for later keeps your ticks as a draft. Finish now (only at 0.00 difference) reconciles it." },
+    { target: byText('[data-tour="brc-top"] button', "History"), title: "History", text: "Past reconciliations of the account with their report (4 methods) and Undo for the last one." },
+];
 
 const API = "/banking/recon";
 const cleanAmt = (v) => String(v).replace(/[^\d.-]/g, "").replace(/(?!^)-/g, "").replace(/(\..*)\./g, "$1");
@@ -48,6 +62,8 @@ export default function BankRecon() {
     const [reading, setReading] = useState(false);
     const [showStmt, setShowStmt] = useState(true);
     const fileRef = useRef(null);
+    // starts on load (after the account is in) · skipped / closed → not again for 1 day · the Tour button shows it again
+    const tour = useTour("banking-recon", { auto: !!lk && (!!info || !lk.accounts?.length) });
 
     // accounts
     useEffect(() => {
@@ -243,16 +259,19 @@ export default function BankRecon() {
 
     return (
         <>
-            <SearchCard
-                query={q}
-                setQuery={setQ}
-                placeholder={step === "match" ? "Find by reference, payee or amount..." : "Search..."}
-                navTabs={BANKING_TABS}
-                actions={[
-                    { label: "History by account", icon: "calendar", onClick: () => setShowHistory(true), disabled: !account },
-                ]}
-                sticky
-            />
+            <div data-tour="brc-top" style={{ display: "contents" }}>
+                <SearchCard
+                    query={q}
+                    setQuery={setQ}
+                    placeholder={step === "match" ? "Find by reference, payee or amount..." : "Search..."}
+                    navTabs={BANKING_TABS}
+                    actions={[
+                        { label: "Tour", onClick: tour.start },
+                        { label: "History by account", icon: "calendar", onClick: () => setShowHistory(true), disabled: !account },
+                    ]}
+                    sticky
+                />
+            </div>
 
             {error && <div className="alert-error" role="alert">{error}</div>}
             {lk && !lk.accounts?.length && <div className="alert-error" role="alert">No bank / cash account yet (1xxxx posting accounts in the Chart of Accounts).</div>}
@@ -473,6 +492,7 @@ export default function BankRecon() {
                 />
             )}
             {report && <ReportModal id={report} onClose={() => setReport(null)} />}
+            <PageTour open={tour.open} onClose={tour.close} steps={RECON_TOUR} />
             {toUndo && (
                 <ConfirmDialog
                     title={toUndo.status === "done" ? `Undo the reconciliation of ${fmtDay(toUndo.statement_date)}?` : "Discard the saved draft?"}
