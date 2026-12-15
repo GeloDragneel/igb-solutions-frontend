@@ -67,7 +67,7 @@ export const NAV = [
           { to: "/financial/cash-flow", label: "Cash Flow" },
           { to: "/financial/retained-earnings", label: "Retained Earnings" },
           { to: "/financial/changes-in-equity", label: "Changes in Equity" },
-          { to: "/financial/annual-summary", label: "Annual Summary" },
+          { to: "/financial/income-statement", label: "Income Statement" },
           { to: "/financial/consolidated-report", label: "Consolidated Report (Detailed)" },
           { to: "/financial/trial-balance", label: "Trial Balance" },
           { to: "/financial/working-trial-balance", label: "Working Trial Balance" },

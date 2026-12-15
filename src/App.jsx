@@ -222,7 +222,7 @@ const PAGES = {
   "/financial/trial-balance": TrialBalance,
   "/financial/working-trial-balance": WorkingTrialBalance,
   "/financial/consolidated-report": ConsolidatedReport,
-  "/financial/annual-summary": AnnualSummary,
+  "/financial/income-statement": AnnualSummary,
   "/financial/cash-flow": CashFlow,
   "/financial/retained-earnings": RetainedEarnings,
   "/financial/changes-in-equity": ChangesInEquity,
