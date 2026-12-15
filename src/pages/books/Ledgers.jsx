@@ -86,6 +86,12 @@ const refLink = (r) => {
         case "AP": return r.jrnl === "CDJ" ? `/view/expenses/${ref}` : `/view/purchases/${ref}`;
         case "PO": return `/view/purchase-orders/${ref}`;
         case "GRN": return `/view/inventory/receive/${ref}`;
+        // Pay Bill → the bill / PO / receipt it paid (ref_data = that no.)
+        case "PV":
+            if (r.pay_for === "po") return `/view/purchase-orders/${ref}`;
+            if (r.pay_for === "grn") return `/view/inventory/receive/${ref}`;
+            if (r.pay_for === "expenses") return `/view/expenses/${ref}`;
+            return `/view/purchases/${ref}`;
         case "GJ": return `/view/general-journal?jv=${ref}`;
         default: return null;
     }

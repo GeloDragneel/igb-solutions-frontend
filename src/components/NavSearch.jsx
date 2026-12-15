@@ -37,7 +37,7 @@ const NEW_ITEMS = [
     ["/task/sales/new", "New Sales Invoice", "receipt"],
     ["/task/purchases/new", "New purchase", "cart"],
     ["/task/expenses/new", "New expense", "wallet"],
-    ["/setup/product", "New Inventory Item", "box"],
+    ["/setup/product", "New Product", "box"],
     ["/task/general-journal", "Journal entry", "book"],
 ];
 function QuickNew() {
