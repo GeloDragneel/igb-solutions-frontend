@@ -147,6 +147,11 @@ const lineVatType = (item, accountName) => {
     return item ? vatTypeOf(item.tax_type) : "vatable";
 };
 
+// a line counts when it has an item or an expense account (the Item ID column is hidden)
+const lineUsed = (l) => !!(l?.itemId || l?.accountCode);
+// an account typed in the search that is not in the Charts of Account yet: "new:<name>" – created when the expense is saved
+const isNewAcc = (code) => String(code || "").startsWith("new:");
+const newAccName = (code) => String(code || "").slice(4);
 const blankLine = () => ({ itemId: "", unitTypeId: null, qty: 1, price: 0, discount: 0, vatType: "vatable", taxTypeId: "", accountCode: "" });
 
 function lineCalc(l) {
@@ -169,7 +174,7 @@ const atcRate = (atc) => {
 };
 
 function invoiceCalc(f, atcList) {
-    const used = f.lines.filter((l) => l.itemId);
+    const used = f.lines.filter(lineUsed);
     const c = used.map(lineCalc);
     const s = (k) => r4(c.reduce((n, x) => n + x[k], 0));
     const exRate = Number(f.exRate) || 1;
@@ -186,8 +191,9 @@ function invoiceCalc(f, atcList) {
 }
 
 const GRID_COLS = [
-    { key: "itemId", label: "Item ID", width: "12%", type: "item", required: true },
-    { key: "accountCode", label: "Expense Account", width: "13%", type: "select", required: true },
+    // Item ID hidden – a line is saved by its Expense Account (no item → the default item on the server)
+    // { key: "itemId", label: "Item ID", width: "12%", type: "item", required: true },
+    { key: "accountCode", label: "Expense Account", width: "25%", type: "select", required: true },
     { key: "taxTypeId", label: "Tax Type", width: "9%", type: "tax" },
     { key: "qty", label: "Qty", width: "5%", type: "num" },
     { key: "price", label: "Price", width: "8%", type: "num", required: true },
@@ -462,7 +468,7 @@ function InvoiceForm({ lookups, setLookups, data, onReload }) {
     const discountRate = rateOf(f.discountTypeId);
     // line discount = line amount before discount (net of VAT, like the old SubTotal) × rate
     const discountFor = (l, rate) => {
-        if (!(rate > 0) || !l.itemId) return 0;
+        if (!(rate > 0) || !lineUsed(l)) return 0;
         const c = lineCalc({ ...l, discount: 0 });
         return r4((c.netOfVat + c.vatExempt + c.nonVat + c.zeroRated) * rate);
     };
@@ -520,7 +526,11 @@ function InvoiceForm({ lookups, setLookups, data, onReload }) {
         ...lookups.customers.map((c) => ({ value: String(c.id), label: c.name, hint: [c.tin, c.branch_code].filter(Boolean).join(" · ") })),
     ];
     const itemOpts = lookups.items.map((i) => ({ value: String(i.id), label: `${i.description}` }));
-    const accountOpts = salesAccounts.map((a) => ({ value: a.account_code, label: `${a.account_code} - ${a.account_name}` }));
+    const accountOpts = [
+        ...salesAccounts.map((a) => ({ value: a.account_code, label: `${a.account_code} - ${a.account_name}` })),
+        // accounts typed in the search, not saved yet
+        ...[...new Set(f.lines.map((l) => l.accountCode).filter(isNewAcc))].map((v) => ({ value: v, label: `＋ ${newAccName(v)} (new – added on Save)` })),
+    ];
     // "+ New Account" from an Accounts dropdown: row null = the header Accounts · a number = that line
     const [newAccount, setNewAccount] = useState(null);
     const debitOpts = [
@@ -625,9 +635,10 @@ function InvoiceForm({ lookups, setLookups, data, onReload }) {
         if (f.atcVtId && f.atcVtMonth && lockedMonths.includes(f.atcVtMonth)) e.atcVtMonth = `2307 (VT/PT) Declared Month is disabled – ${monthName(f.atcVtMonth)} is locked.`;
         if (f.atcItId && f.atcItMonth && lockedMonths.includes(f.atcItMonth)) e.atcItMonth = `2307 (IT) Declared Month is disabled – ${monthName(f.atcItMonth)} is locked.`;
 
-        if (f.lines.filter((l) => l.itemId).length === 0) e.lines = "At least one item is required.";
+        if (f.lines.filter(lineUsed).length === 0) e.lines = "At least one line is required.";
         f.lines.forEach((l, i) => {
-            if (!l.itemId) return;
+            if (!lineUsed(l)) return;
+            if (!l.accountCode) { e[`line${i}`] = "Expense Account is required."; return; }
             if (!allowZeroPrice && !(Number(l.price) > 0)) e[`line${i}`] = "Price must be greater than 0.";
         });
 
@@ -660,14 +671,15 @@ function InvoiceForm({ lookups, setLookups, data, onReload }) {
         discount_amount: calc.discount,
         total: calc.total,
         grand_total: calc.grandTotal,
-        lines: f.lines.filter((l) => l.itemId).map((l) => ({
-            item_id: Number(l.itemId),
+        lines: f.lines.filter(lineUsed).map((l) => ({
+            item_id: l.itemId ? Number(l.itemId) : null,
+            new_account_name: isNewAcc(l.accountCode) ? newAccName(l.accountCode) : null,
             unit_type_id: l.unitTypeId || null,
             qty: Number(l.qty),
             price: Number(l.price),
             discount: Number(l.discount) || 0,
             vat_type: l.vatType,
-            account_code: l.accountCode || null,
+            account_code: isNewAcc(l.accountCode) ? null : (l.accountCode || null),
         })),
     });
 
@@ -1003,7 +1015,14 @@ function InvoiceForm({ lookups, setLookups, data, onReload }) {
                                     onRemove={removeItem}
                                     onItemPick={pickItem}
                                     onNewItem={(row, typed) => setNewItem({ row, name: typed })}
-                                    onNewAccount={(row, typed) => setNewAccount({ row, name: typed || "" })}
+                                    // a typed account that doesn't exist: put on the line now, created in Charts of Account when the expense is saved
+                                    // onNewAccount={(row, typed) => setNewAccount({ row, name: typed || "" })}
+                                    onNewAccount={(row, typed) => {
+                                        const name = String(typed || "").trim();
+                                        if (!name) return notify("Type the account name in the search first.", "error");
+                                        const hit = salesAccounts.find((a) => String(a.account_name).trim().toLowerCase() === name.toLowerCase());
+                                        changeLine(row, { accountCode: hit ? hit.account_code : `new:${name}` });
+                                    }}
                                 />
                                 {(errors.lines || Object.keys(errors).some((k) => k.startsWith("line") && errors[k])) && (
                                     <div className="field-error inv-line-errors">
@@ -1391,7 +1410,7 @@ function InvoiceGrid({ lines, errors, itemsById, itemOpts, accountOpts, taxOpts 
         if (e.key === "Enter" || e.key === "ArrowDown") {
             e.preventDefault();
             if (r < lines.length - 1) focusCell(r + 1, c);
-            else if (lines[r]?.itemId) {
+            else if (lineUsed(lines[r])) {
                 onAddRow();
                 focusCell(r + 1, EDITABLE[0]);
             }
@@ -1417,7 +1436,7 @@ function InvoiceGrid({ lines, errors, itemsById, itemOpts, accountOpts, taxOpts 
     const AMT = { netOfVat: "vatable", vatExempt: "exempt", nonVat: "nonvat", zeroRated: "zero" };
     const shownTypes = new Set();
     lines.forEach((l) => {
-        if (!l.itemId) return;
+        if (!lineUsed(l)) return;
         const tid = lineTaxId(l);
         const name = tid ? taxOpts.find((o) => o.value === tid)?.label || "" : "";
         if (name) allowedTaxTypes(name).forEach((t) => shownTypes.add(t));
@@ -1550,7 +1569,8 @@ function InvoiceGrid({ lines, errors, itemsById, itemOpts, accountOpts, taxOpts 
                             </td>
                             {GRID_COLS.filter(vis).map((col) => {
                                 let v = "";
-                                if (col.key === "itemId") v = `${lines.filter((l) => l.itemId).length} item(s)`;
+                                if (col.key === "itemId") v = `${lines.filter(lineUsed).length} item(s)`;
+                                else if (col.key === "accountCode") v = `${lines.filter(lineUsed).length} line(s)`;
                                 else if (col.key === "qty") v = qtyTotal;
                                 else if (col.key === "discount") v = num4(sum("discount"));
                                 else if (col.type === "calc") v = num4(sum(col.key));
@@ -1928,14 +1948,14 @@ function SumRow({ label, error, children }) {
 function ReviewPanel({ title, f, calc, lookups, saving, onClose, onSubmit }) {
     const n2 = (v) => (Number(v) || 0).toLocaleString("en-PH", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
     const allAccounts = [...(lookups.accounts || []), ...(lookups.sales_accounts || [])];
-    const accName = (code) => allAccounts.find((a) => a.account_code === code)?.account_name || "";
+    const accName = (code) => isNewAcc(code) ? `${newAccName(code)} (new)` : allAccounts.find((a) => a.account_code === code)?.account_name || "";
     const inputVatAcc = allAccounts.find((a) => /input\s*(vat|tax)/i.test(a.account_name));
     const exRate = Number(f.exRate) || 1;
 
     const rows = [];
     // Debit: purchase / expense account per line
     const byAccount = {};
-    f.lines.filter((l) => l.itemId).forEach((l) => {
+    f.lines.filter(lineUsed).forEach((l) => {
         const c = lineCalc(l);
         const amt = c.netOfVat + c.vatExempt + c.nonVat + c.zeroRated;
         byAccount[l.accountCode] = (byAccount[l.accountCode] || 0) + amt;
@@ -1951,7 +1971,7 @@ function ReviewPanel({ title, f, calc, lookups, saving, onClose, onSubmit }) {
     const totalDr = r4(rows.reduce((n, r) => n + r.dr, 0));
     const totalCr = r4(rows.reduce((n, r) => n + r.cr, 0));
     const balanced = Math.abs(totalDr - totalCr) < 0.01;
-    const gross = r4(f.lines.filter((l) => l.itemId).reduce((n, l) => n + lineCalc(l).total, 0));
+    const gross = r4(f.lines.filter(lineUsed).reduce((n, l) => n + lineCalc(l).total, 0));
 
     const customer = lookups.customers.find((c) => String(c.id) === String(f.customerId))?.name || "—";
     const docType = lookups.document_types.find((d) => String(d.id) === String(f.documentTypeId))?.name || "—";

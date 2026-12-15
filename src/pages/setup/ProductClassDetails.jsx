@@ -113,6 +113,7 @@ export function toExtra(res) {
         components: (res?.components || []).map((c) => ({
             key: k(), id: c.id, component_item_id: String(c.component_item_id || ""), quantity: c.quantity ?? "1",
             unit_type_id: c.unit_type_id ? String(c.unit_type_id) : "", unit_qty: c.unit_qty != null ? String(Number(c.unit_qty)) : "1",
+            unit_cost: c.unit_cost != null && c.unit_cost !== "" ? String(Number(c.unit_cost)) : "",
         })),
     };
 }
@@ -173,6 +174,7 @@ export function extraPayload(kind, extra, f) {
         out.components = extra.components.map((c, i) => ({
             id: c.id || null, component_item_id: Number(c.component_item_id), quantity: Number(c.quantity), sort_order: i,
             unit_type_id: c.unit_type_id ? Number(c.unit_type_id) : null, unit_qty: Number(c.unit_qty) > 0 ? Number(c.unit_qty) : 1,
+            unit_cost: c.unit_cost !== "" && c.unit_cost != null ? Number(c.unit_cost) : null,
         }));
     }
     return out;
@@ -461,12 +463,14 @@ function Components({ extra, setExtra, products, itemId, unitTypes = [], onAddUn
     ...(products || []).filter((p) => String(p.id) !== String(itemId || ""))
         .map((p) => ({ value: String(p.id), label: `${p.item_code} – ${p.description}` }))], [products, itemId]);
     // last unit cost is per base unit → × unit qty (BOX = 12) × qty
-    const unitCost = (r) => (Number(byId[r.component_item_id]?.last_unit_cost) || 0) * (Number(r.unit_qty) > 0 ? Number(r.unit_qty) : 1);
+    const autoCost = (r) => (Number(byId[r.component_item_id]?.last_unit_cost) || 0) * (Number(r.unit_qty) > 0 ? Number(r.unit_qty) : 1);
+    // Unit Cost can be typed; empty = last unit cost × the unit's size
+    const unitCost = (r) => (r.unit_cost !== "" && r.unit_cost != null ? Number(r.unit_cost) || 0 : autoCost(r));
     const lineCost = (r) => unitCost(r) * (Number(r.quantity) || 0);
     const total = rows.reduce((s, r) => s + lineCost(r), 0);
 
     // Enter / ↓ next row (a new one at the end, its Item opens) · ↑ row above
-    const newRow = () => ({ key: k(), id: null, component_item_id: "", quantity: "1", unit_type_id: "", unit_qty: "1" });
+    const newRow = () => ({ key: k(), id: null, component_item_id: "", quantity: "1", unit_type_id: "", unit_qty: "1", unit_cost: "" });
     const openLastItem = () => requestAnimationFrame(() => {
         const list = document.querySelectorAll(".pcd-comp .pu-unit button");
         list[list.length - 1]?.focus();
@@ -544,7 +548,15 @@ function Components({ extra, setExtra, products, itemId, unitTypes = [], onAddUn
                                         onKeyDown={(e) => { if (e.key === "Enter" || e.key === "ArrowDown" || e.key === "ArrowUp") setRow(r.key, "quantity", fracToNum(e.target.value)); qtyKey(e, i); }}
                                         aria-label={`Qty, row ${i + 1}`} />
                                 </td>
-                                <td className="pu-cell pcd-ro">{r.component_item_id ? money(unitCost(r)) : ""}</td>
+                                {/* <td className="pu-cell pcd-ro">{r.component_item_id ? money(unitCost(r)) : ""}</td> */}
+                                <td className="pu-cell">
+                                    <input className="pu-input" inputMode="decimal" value={r.unit_cost ?? ""} disabled={!r.component_item_id}
+                                        placeholder={r.component_item_id ? money(autoCost(r)) : ""}
+                                        title="Type the cost of 1 unit · leave empty to use the last unit cost"
+                                        onFocus={(e) => e.target.select()}
+                                        onChange={(e) => setRow(r.key, "unit_cost", e.target.value.replace(/[^\d.]/g, "").replace(/(\..*)\./g, "$1"))}
+                                        aria-label={`Unit cost, row ${i + 1}`} />
+                                </td>
                                 <td className="pu-cell pcd-ro strong">{r.component_item_id ? money(lineCost(r)) : ""}</td>
                                 <td className="pu-cell pu-del">
                                     <button type="button" onClick={() => setRows((l) => l.filter((x) => x.key !== r.key))} aria-label={`Remove row ${i + 1}`} title="Remove row">
@@ -576,7 +588,7 @@ function Components({ extra, setExtra, products, itemId, unitTypes = [], onAddUn
                 </table>
             </div>
             <p className="field-hint" style={{ marginTop: 8 }}>
-                Unit = the item's own units (its Unit List), with its size: BOX (12) = 12 base units · Qty = how many of that unit go into 1 piece · Unit Cost = last unit cost × the unit's size. <kbd>Enter</kbd> / <kbd>↓</kbd> next row (adds one at the end) · <kbd>↑</kbd> row above.
+                Unit = the item's own units (its Unit List), with its size: BOX (12) = 12 base units · Qty = how many of that unit go into 1 piece · Unit Cost = type it, or leave it empty for last unit cost × the unit's size. <kbd>Enter</kbd> / <kbd>↓</kbd> next row (adds one at the end) · <kbd>↑</kbd> row above.
             </p>
             <QtyReminder />
         </fieldset>
