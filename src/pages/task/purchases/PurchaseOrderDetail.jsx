@@ -19,6 +19,7 @@ import { auditTone } from "../Purchases";
 import { ProductForm } from "../../setup/Product";
 import { AccountForm } from "../../setup/ChartOfAccounts";
 import PageTour, { useTour } from "../../../components/PageTour";
+import PayBillModal from "../../../components/payments/PayBillModal";
 
 // Purchase Order tour (parts that are not on the screen are skipped)
 const col = (n) => () => document.querySelectorAll(".inv-fields .inv-col")[n] || null;
@@ -453,6 +454,7 @@ function InvoiceForm({ lookups, setLookups, data, onReload }) {
     const canForceClose = saved && !locked && (/PARTIAL/i.test(f.status) || (!!receipt && receipt.received > 0 && receipt.left > 0));
     const [confirmClose, setConfirmClose] = useState(false);
     const [showLogs, setShowLogs] = useState(false);
+    const [paying, setPaying] = useState(false);   // Advance Payment (same popup as Pay Bill)
     const [closing, setClosing] = useState(false);
     const forceClose = async () => {
         setClosing(true);
@@ -1103,6 +1105,8 @@ function InvoiceForm({ lookups, setLookups, data, onReload }) {
                                 </button>
                             )}
                             <button className="btn btn-info" onClick={() => setShowLogs(true)} disabled={!saved}>LOGS</button>
+                            <button className="btn btn-info" onClick={() => setPaying(true)} disabled={!saved || /VOID|CANCEL/i.test(f.status)}
+                                title={saved ? "Pay this PO in advance (same as Pay Bill)" : "Save the purchase order first"}>ADVANCE PAYMENT</button>
                             <button className="btn btn-info" onClick={addItem} disabled={locked || saving}>ADD ITEM</button>
                             <button className="btn btn-info" onClick={printPo} disabled={!saved || printing} title={saved ? "Print the purchase order" : "Save the purchase order first"}>{printing ? "PRINTING…" : "PRINT"}</button>
                             <button
@@ -1120,6 +1124,15 @@ function InvoiceForm({ lookups, setLookups, data, onReload }) {
             </div>
 
             {/* ---------- dialogs ---------- */}
+            {paying && (
+                <PayBillModal
+                    type="po"
+                    invoiceNo={f.invoiceNo}
+                    accounts={lookups.accounts || []}
+                    onClose={() => setPaying(false)}
+                    onDone={() => { setPaying(false); onReload?.(); }}
+                />
+            )}
             {confirmVoid && (
                 <ConfirmDialog
                     title={`Void ${f.invoiceNo}?`}

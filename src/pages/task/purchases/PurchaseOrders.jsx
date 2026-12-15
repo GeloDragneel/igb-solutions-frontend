@@ -19,7 +19,7 @@ const PO_TOUR = [
     { target: '[data-tour="po-top"] input', title: "Search", text: "Type a vendor, a PO no or a document no." },
     { target: byText('[data-tour="po-top"] button', "Refresh"), title: "Refresh", text: "Loads the list again from the server." },
     { target: byText('[data-tour="po-top"] button', "Add Purchase Order"), title: "Add Purchase Order", text: "Opens a new PO: vendor, items, qty and price, terms and ship to." },
-    { target: '[data-tour="po-table"] thead', title: "Columns", text: "Click a column name to sort. Status shows OPEN, PARTIALLY RECEIVED, RECEIVED or VOID." },
+    { target: '[data-tour="po-table"] thead', title: "Columns", text: "Click a column name to sort. Status shows OPEN, PARTIALLY RECEIVED, RECEIVED or VOID. Payment shows UNPAID, PARTIAL or PAID (hover it to see how much is paid)." },
     { target: '[data-tour="po-table"] tbody tr', title: "Open a PO", text: "Click a row to open the purchase order." },
     { target: () => document.querySelector('[data-tour="po-table"] tbody tr td:last-child button'), title: "More for each PO", text: "The ⋮ menu has the Journal, opening the Purchase Order, and the Logs." },
     { target: () => document.querySelector('[data-tour="po-table"] .table-foot, [data-tour="po-table"] .pager, [data-tour="po-table"] footer'), title: "Pages and Export", text: "Choose how many rows to show, move between pages, or Export CSV to download the whole list." },
@@ -115,6 +115,16 @@ export default function PurchaseOrders() {
         { key: "transaction_date", label: "PO Date", render: (r) => fmtDay(r.transaction_date) },
         { key: "total", label: "Total", align: "right", value: (r) => Number(r.total), render: (r) => <span className="mono">{fmt4(r.total)}</span> },
         { key: "status", label: "Status", render: (r) => (r.status ? <Badge tone={statusTone(r.status)}>{r.status}</Badge> : "—") },
+        {
+            key: "pay_status",
+            label: "Payment",
+            sortable: false,
+            render: (r) => {
+                if (!r.pay_status) return "—";
+                const tip = r.pay_status === "VOID" ? undefined : `Paid ${fmt2(r.paid) || "0.00"} of ${fmt2(r.grand_total) || "0.00"}`;
+                return <span title={tip}><Badge tone={statusTone(r.pay_status)}>{r.pay_status}</Badge></span>;
+            },
+        },
     ];
 
     const openInvoice = (r) =>
