@@ -83,12 +83,12 @@ export default function AgingReport({ type, mode }) {
       if (!map.has(r.party_id)) map.set(r.party_id, { party_id: r.party_id, party_name: r.party_name, rows: [], totals: {} });
       map.get(r.party_id).rows.push(r);
     }
-    const keys = [...buckets.map((b) => b.key), "amount_due"];
+    const keys = [...buckets.map((b) => b.key), "grand_total", "paid", "amount_due"];
     return [...map.values()].map((g) => ({ ...g, totals: Object.fromEntries(keys.map((k) => [k, g.rows.reduce((n, r) => n + Number(r[k] || 0), 0)])) }));
   }, [data, query, buckets]);
 
   const totals = useMemo(() => {
-    const keys = [...buckets.map((b) => b.key), "amount_due"];
+    const keys = [...buckets.map((b) => b.key), "grand_total", "paid", "amount_due"];
     return Object.fromEntries(keys.map((k) => [k, groups.reduce((n, g) => n + g.totals[k], 0)]));
   }, [groups, buckets]);
 
@@ -200,17 +200,19 @@ export default function AgingReport({ type, mode }) {
                 <th className="ag-sticky">{party} / Invoice #</th>
                 <th className="c">Date</th>
                 <th className="c">Days</th>
+                <th className="n">Amount</th>
                 {buckets.map((b) => <th key={b.key} className="n">{b.label}</th>)}
+                <th className="n">Paid</th>
                 <th className="n">Amount Due</th>
               </tr>
             </thead>
             <tbody>
               {loading && Array.from({ length: 6 }).map((_, i) => (
-                <tr key={i}><td colSpan={4 + buckets.length || 8}><span className="sk sk-cell" style={{ width: `${50 + (i % 3) * 15}%` }} /></td></tr>
+                <tr key={i}><td colSpan={6 + buckets.length || 10}><span className="sk sk-cell" style={{ width: `${50 + (i % 3) * 15}%` }} /></td></tr>
               ))}
               {!loading && groups.length === 0 && (
-                <tr><td colSpan={4 + buckets.length} className="ag-empty">
-                  {query ? "Nothing matches your search." : `No unpaid ${ar ? "receivables" : "payables"} for this period.`}
+                <tr><td colSpan={6 + buckets.length} className="ag-empty">
+                  {query ? "Nothing matches your search." : `No ${ar ? "receivables" : "payables"} for this period.`}
                 </td></tr>
               )}
               {!loading && groups.map((g) => (
@@ -222,7 +224,9 @@ export default function AgingReport({ type, mode }) {
                 <tr>
                   <td className="ag-sticky">Grand total · {groups.length} {party.toLowerCase()}{groups.length === 1 ? "" : "s"}</td>
                   <td /><td />
+                  <td className="n">{money(totals.grand_total)}</td>
                   {buckets.map((b) => <td key={b.key} className="n">{money(totals[b.key])}</td>)}
+                  <td className="n">{money(totals.paid)}</td>
                   <td className="n">{money(totals.amount_due)}</td>
                 </tr>
               </tfoot>
@@ -244,7 +248,7 @@ function GroupRows({ g, buckets, onOpen }) {
   return (
     <>
       <tr className="ag-party-row">
-        <td className="ag-sticky" colSpan={3}>{g.party_name} <span className="ag-id">#{g.party_id}</span></td>
+        <td className="ag-sticky" colSpan={5}>{g.party_name} <span className="ag-id">#{g.party_id}</span></td>
         {buckets.map((b) => <td key={b.key} />)}
         <td />
       </tr>
@@ -253,14 +257,18 @@ function GroupRows({ g, buckets, onOpen }) {
           <td className="ag-sticky ag-doc" title="Open details">{r.document_no || r.invoice_no}{r.trans_type === "PO" && <span className="ag-id"> · PO</span>}</td>
           <td className="c">{fmtDay(r.date)}</td>
           <td className="c">{r.days}</td>
+          <td className="n">{money(r.grand_total)}</td>
           {buckets.map((b) => <td key={b.key} className="n">{Number(r[b.key]) ? money(r[b.key]) : ""}</td>)}
+          <td className="n">{Number(r.paid) ? money(r.paid) : ""}</td>
           <td className="n strong">{money(r.amount_due)}</td>
         </tr>
       ))}
       <tr className="ag-sub">
         <td className="ag-sticky">Total {g.party_name}</td>
         <td /><td />
+        <td className="n">{money(g.totals.grand_total)}</td>
         {buckets.map((b) => <td key={b.key} className="n">{money(g.totals[b.key])}</td>)}
+        <td className="n">{money(g.totals.paid)}</td>
         <td className="n">{money(g.totals.amount_due)}</td>
       </tr>
     </>
