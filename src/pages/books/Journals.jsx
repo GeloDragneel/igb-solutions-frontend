@@ -26,6 +26,7 @@ const PRINT_FILE = {
 const VIEW_PATH = { sales: "/view/sales", purchases: "/view/purchases", disbursement: "/view/expenses" };
 //   Sales: invoice_no (INV-…) · Purchases / Disbursement: ref (AP-…, the journal shows the document no.)
 const docUrl = (tab, r) => {
+    if (r?.view) return r.view;                                  // Receive Inventory lines → /view/receive/GRN-…
     const ref = tab === "sales" ? r?.invoice_no : r?.ref;
     return ref && VIEW_PATH[tab] ? `${VIEW_PATH[tab]}/${encodeURIComponent(ref)}` : null;
 };
@@ -104,12 +105,20 @@ export default function Journals() {
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [user?.id, user?.caid, tab]);
 
-    // insert a blank row between invoices (old addSpacingByGroup)
+    // one block per transaction (all its lines together, debits first, then credits) + a blank row between them (old addSpacingByGroup)
     const groups = useMemo(() => {
+        const keyOf = (r) => String(r.ref || r.invoice_no || r.tran || "");   // the transaction (AP / GRN / invoice no.)
+        const byTx = new Map();                     // keeps the order the transactions first appear in
+        (data?.rows || []).forEach((r) => {
+            const k = keyOf(r);
+            if (!byTx.has(k)) byTx.set(k, []);
+            byTx.get(k).push(r);
+        });
         const out = [];
-        (data?.rows || []).forEach((r, i, all) => {
-            out.push(r);
-            if (i === all.length - 1 || all[i + 1].invoice_no !== r.invoice_no) out.push(null);
+        byTx.forEach((lines) => {
+            const dr = lines.filter((r) => Number(r.debit));
+            const cr = lines.filter((r) => !Number(r.debit));
+            out.push(...dr, ...cr, null);
         });
         return out;
     }, [data]);
