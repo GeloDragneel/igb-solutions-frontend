@@ -7,6 +7,15 @@ import { useToast } from "../Toast";
 import { apiFetch, apiForm, apiBlob } from "../../context/AuthContext";
 import { n2, cleanNum, today, fmtDay, cashAccountOptions, toForm, FILE_ACCEPT, MAX_FILE_MB } from "./paymentUtils";
 import "./payments.css";
+import "./paymentsLayout.css";
+
+// cash and bank accounts only (cash on hand, cash in bank, petty cash, savings / checking, e-wallets);
+// the one already picked always stays in the list · none found → every account, so it never ends up empty
+const CASH_BANK = /\b(cash|bank|petty|savings?|checking|current account|fund|gcash|maya|paymaya|e-?wallet)\b/i;
+const cashBankOnly = (opts, current) => {
+  const only = opts.filter((o) => !o.value || CASH_BANK.test(o.label || "") || String(o.value) === String(current));
+  return only.some((o) => o.value) ? only : opts;
+};
 
 export default function ReceiveMoneyModal({ invoiceNo, accounts = [], atc = [], declaredMonth, onClose, onDone }) {
   const notify = useToast();
@@ -29,7 +38,7 @@ export default function ReceiveMoneyModal({ invoiceNo, accounts = [], atc = [], 
   }, [invoiceNo]);
   useEffect(() => { load(); }, [load]);
 
-  const accOpts = cashAccountOptions(accounts);
+  const accOpts = cashBankOnly(cashAccountOptions(accounts), f.bank);
   // same list as the invoice form: "WC158 (1%)"
   const pct = (a) => { const r = Number(a.rate ?? a.percent ?? 0); return (r > 1 ? r : r * 100).toFixed(2).replace(/\.00$/, ""); };
   const atcList = [{ value: "", label: "None" }, ...atc.map((a) => ({ value: String(a.id), label: `${a.name || a.atc || a.id} (${pct(a)}%)` }))];
@@ -120,37 +129,53 @@ export default function ReceiveMoneyModal({ invoiceNo, accounts = [], atc = [], 
 
           {!done && (
             <>
-              <div className="pay-form">
-                <Field label="Date *"><input type="date" className="input" value={f.rv_date} onChange={(e) => set("rv_date", e.target.value)} /></Field>
-                <Field label="Declared month *"><input type="month" className="input" value={f.declared_month} onChange={(e) => set("declared_month", e.target.value)} /></Field>
-                <Field label="OR / reference no."><input className="input" value={f.document_no} onChange={(e) => set("document_no", e.target.value)} /></Field>
-                <Field label="Amount received *"><input className="input ta-right" inputMode="decimal" value={f.amount} onChange={(e) => set("amount", cleanNum(e.target.value))} /></Field>
-                <div className="field span-2">
-                  <span className="field-label">Deposit to (cash / bank) *</span>
-                  <SearchSelect value={f.bank} onChange={(v) => set("bank", v)} options={accOpts} searchPlaceholder="Search account..." aria-label="Deposit to" />
+              {/* ---------- payment ---------- */}
+              <section className="pm-sec">
+                <h4 className="pm-sec-h">Payment</h4>
+                <div className="pm-grid">
+                  <Field label="Date *"><input type="date" className="input" value={f.rv_date} onChange={(e) => set("rv_date", e.target.value)} /></Field>
+                  <Field label="Declared month *"><input type="month" className="input" value={f.declared_month} onChange={(e) => set("declared_month", e.target.value)} /></Field>
+                  <Field label="OR / reference no."><input className="input" value={f.document_no} onChange={(e) => set("document_no", e.target.value)} /></Field>
+                  <div className="field span-2">
+                    <span className="field-label">Deposit to (cash / bank) *</span>
+                    <SearchSelect value={f.bank} onChange={(v) => set("bank", v)} options={accOpts} searchPlaceholder="Search cash / bank..." aria-label="Deposit to" />
+                  </div>
+                  <div className="field pm-amount">
+                    <span className="field-label">Amount received *</span>
+                    <input className="input ta-right" inputMode="decimal" value={f.amount} onChange={(e) => set("amount", cleanNum(e.target.value))} />
+                  </div>
+                  <div className="field span-3">
+                    <span className="field-label">Attachment <small className="muted">(OR, deposit slip, 2307…)</small></span>
+                    <div className="pm-file">
+                      <label className="btn btn-sm">Choose file<input key={fileKey} type="file" hidden accept={FILE_ACCEPT} onChange={pickFile} /></label>
+                      <span className={file ? "has" : ""}>{file ? file.name : "No file chosen"}</span>
+                      {file && <button type="button" className="btn btn-sm" onClick={() => { setFile(null); setFileKey((k) => k + 1); }}>Remove</button>}
+                    </div>
+                  </div>
                 </div>
-                <Field label="Attachment (OR, deposit slip, 2307…)">
-                  <input key={fileKey} type="file" className="input" accept={FILE_ACCEPT} onChange={pickFile} />
-                </Field>
-              </div>
+              </section>
 
-              <div className="pay-wht">
-                <p className="pay-wht-title">Withheld by the customer (BIR 2307) – optional</p>
-                <div className="field">
-                  <span className="field-label">ATC (VT/PT)</span>
-                  <SearchSelect value={f.atc_vt_id} onChange={(v) => set("atc_vt_id", v)} options={atcOpts("vt")} aria-label="ATC VT" />
+              {/* ---------- 2307 (optional, opens when there is an amount) ---------- */}
+              <details className="pm-sec pm-wht" open={!!(Number(f.vt) || Number(f.it) || f.atc_vt_id || f.atc_it_id) || undefined}>
+                <summary>Withheld by the customer (BIR 2307) <small>optional</small>{(Number(f.vt) || Number(f.it)) ? <b>{n2((Number(f.vt) || 0) + (Number(f.it) || 0))}</b> : null}</summary>
+                <div className="pm-wht-body">
+                  <div className="field">
+                    <span className="field-label">ATC (VT/PT)</span>
+                    <SearchSelect value={f.atc_vt_id} onChange={(v) => set("atc_vt_id", v)} options={atcOpts("vt")} aria-label="ATC VT" />
+                  </div>
+                  <Field label="2307 (VT/PT)"><input className="input ta-right" inputMode="decimal" value={f.vt} onChange={(e) => set("vt", cleanNum(e.target.value))} placeholder="0.00" /></Field>
+                  <div className="field">
+                    <span className="field-label">ATC (IT)</span>
+                    <SearchSelect value={f.atc_it_id} onChange={(v) => set("atc_it_id", v)} options={atcOpts("it")} aria-label="ATC IT" />
+                  </div>
+                  <Field label="2307 (IT)"><input className="input ta-right" inputMode="decimal" value={f.it} onChange={(e) => set("it", cleanNum(e.target.value))} placeholder="0.00" /></Field>
                 </div>
-                <Field label="2307 (VT/PT)"><input className="input ta-right" inputMode="decimal" value={f.vt} onChange={(e) => set("vt", cleanNum(e.target.value))} placeholder="0.00" /></Field>
-                <span />
-                <div className="field">
-                  <span className="field-label">ATC (IT)</span>
-                  <SearchSelect value={f.atc_it_id} onChange={(v) => set("atc_it_id", v)} options={atcOpts("it")} aria-label="ATC IT" />
-                </div>
-                <Field label="2307 (IT)"><input className="input ta-right" inputMode="decimal" value={f.it} onChange={(e) => set("it", cleanNum(e.target.value))} placeholder="0.00" /></Field>
-              </div>
+              </details>
 
-              <p className={`pay-applied${over ? " is-over" : ""}`}>
-                <span>Applied to this invoice (cash + 2307)</span><b>{n2(applied)}</b>
+              <p className={`pm-applied${over ? " is-over" : ""}`}>
+                <span>Applied to this invoice</span>
+                <small>cash {n2(Number(f.amount) || 0)} + 2307 {n2((Number(f.vt) || 0) + (Number(f.it) || 0))}{over ? ` · more than the balance ${n2(info.balance)}` : ""}</small>
+                <b>{n2(applied)}</b>
               </p>
             </>
           )}

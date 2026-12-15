@@ -79,7 +79,8 @@ export const fromApi = (r) => ({
     costs: (r.costs || []).map((x) => ({ ...x, uid: newUid() })),            // cost of Stock Items sold (read only)
     expenses: r.expenses.map((x) => ({ ...x, uid: newUid() })),
     beg: { total: r.beginning, adjustment: 0 },
-    end: { total: 0, adjustment: 0 },   // worked out: Beginning + Purchases − Cost of Sales
+    // Ending of the last month = value of the stock on hand by the Inventory Method (same as Item Costing → Remain Value)
+    end: { total: Number(r.ending) || 0, adjustment: 0, api: r.ending != null },
     other: { total: 0, adjustment: 0 },
     taxPrev: { total: 0, adjustment: 0 },
     cwPrev: { total: 0, adjustment: 0 },
@@ -261,6 +262,8 @@ export function calc(st, months, brackets, corporate) {
         run = endVals[m];
     });
     const begFirst = Number(st.beg.total) || 0;
+    // last month's Ending = the stock on hand from the server (Item Costing Remain Value), not Beginning + Purchases − Cost of Sales
+    if (st.end?.api && months.length) endVals[months[months.length - 1]] = Number(st.end.total) || 0;
     const endLast = months.length ? endVals[months[months.length - 1]] : begFirst;
     const inv = {
         beg: { values: begVals, subtotal: begFirst, adjustment: st.beg.adjustment, total: begFirst + st.beg.adjustment },

@@ -7,6 +7,15 @@ import { useToast } from "../Toast";
 import { apiFetch, apiForm, apiBlob } from "../../context/AuthContext";
 import { n2, cleanNum, today, fmtDay, cashAccountOptions, toForm, FILE_ACCEPT, MAX_FILE_MB } from "./paymentUtils";
 import "./payments.css";
+import "./paymentsLayout.css";
+
+// cash and bank accounts only (cash on hand, cash in bank, petty cash, savings / checking, e-wallets);
+// the one already picked always stays in the list · none found → every account, so it never ends up empty
+const CASH_BANK = /\b(cash|bank|petty|savings?|checking|current account|fund|gcash|maya|paymaya|e-?wallet)\b/i;
+const cashBankOnly = (opts, current) => {
+  const only = opts.filter((o) => !o.value || CASH_BANK.test(o.label || "") || String(o.value) === String(current));
+  return only.some((o) => o.value) ? only : opts;
+};
 
 /** type = "purchases" | "expenses" */
 export default function PayBillModal({ type, invoiceNo, accounts = [], onClose, onDone }) {
@@ -28,7 +37,7 @@ export default function PayBillModal({ type, invoiceNo, accounts = [], onClose, 
   }, [base, invoiceNo]);
   useEffect(() => { load(); }, [load]);
 
-  const accOpts = cashAccountOptions(accounts);
+  const accOpts = cashBankOnly(cashAccountOptions(accounts), f.bank);
   const amount = Number(f.amount) || 0;
   const over = info && amount > info.balance + 0.01;
 
@@ -110,30 +119,45 @@ export default function PayBillModal({ type, invoiceNo, accounts = [], onClose, 
           </div>
 
           {!done && (
-            <div className="pay-form">
-              <Field label="Date *"><input type="date" className="input" value={f.pv_date} onChange={(e) => set("pv_date", e.target.value)} /></Field>
-              <Field label="Amount paid *"><input className="input ta-right" inputMode="decimal" value={f.amount} onChange={(e) => set("amount", cleanNum(e.target.value))} /></Field>
-              <Field label="Payment method">
-                <select className="input" value={f.payment_type} onChange={(e) => set("payment_type", e.target.value)}>
-                  <option>Cash</option>
-                  <option>Check</option>
-                  <option>Bank Transfer</option>
-                  <option>Online</option>
-                </select>
-              </Field>
-              <Field label={f.payment_type === "Check" ? "Check no. *" : "Reference no."}>
-                <input className="input" value={f.ref_data} onChange={(e) => set("ref_data", e.target.value)} />
-              </Field>
-              <div className="field span-2">
-                <span className="field-label">Paid from (cash / bank) *</span>
-                <SearchSelect value={f.bank} onChange={(v) => set("bank", v)} options={accOpts} searchPlaceholder="Search account..." aria-label="Paid from" />
+            <section className="pm-sec">
+              <h4 className="pm-sec-h">Payment</h4>
+              <div className="pm-grid">
+                <Field label="Date *"><input type="date" className="input" value={f.pv_date} onChange={(e) => set("pv_date", e.target.value)} /></Field>
+                <Field label="Payment method">
+                  <select className="input" value={f.payment_type} onChange={(e) => set("payment_type", e.target.value)}>
+                    <option>Cash</option>
+                    <option>Check</option>
+                    <option>Bank Transfer</option>
+                    <option>Online</option>
+                  </select>
+                </Field>
+                <Field label={f.payment_type === "Check" ? "Check no. *" : "Reference no."}>
+                  <input className="input" value={f.ref_data} onChange={(e) => set("ref_data", e.target.value)} />
+                </Field>
+                <div className="field span-2">
+                  <span className="field-label">Paid from (cash / bank) *</span>
+                  <SearchSelect value={f.bank} onChange={(v) => set("bank", v)} options={accOpts} searchPlaceholder="Search cash / bank..." aria-label="Paid from" />
+                </div>
+                <div className="field pm-amount">
+                  <span className="field-label">Amount paid *</span>
+                  <input className="input ta-right" inputMode="decimal" value={f.amount} onChange={(e) => set("amount", cleanNum(e.target.value))} />
+                </div>
+                <Field label="Voucher / document no."><input className="input" value={f.document_no} onChange={(e) => set("document_no", e.target.value)} placeholder={info.document_no || ""} /></Field>
+                <div className="field span-2">
+                  <span className="field-label">Particulars</span>
+                  <input className="input" value={f.particulars} onChange={(e) => set("particulars", e.target.value)} />
+                </div>
+                <div className="field span-3">
+                  <span className="field-label">Attachment <small className="muted">(voucher, check, receipt…)</small></span>
+                  <div className="pm-file">
+                    <label className="btn btn-sm">Choose file<input key={fileKey} type="file" hidden accept={FILE_ACCEPT} onChange={pickFile} /></label>
+                    <span className={file ? "has" : ""}>{file ? file.name : "No file chosen"}</span>
+                    {file && <button type="button" className="btn btn-sm" onClick={() => { setFile(null); setFileKey((k) => k + 1); }}>Remove</button>}
+                  </div>
+                </div>
               </div>
-              <Field label="Voucher / document no."><input className="input" value={f.document_no} onChange={(e) => set("document_no", e.target.value)} placeholder={info.document_no || ""} /></Field>
-              <Field label="Particulars"><input className="input" value={f.particulars} onChange={(e) => set("particulars", e.target.value)} /></Field>
-              <Field label="Attachment (voucher, check, receipt…)">
-                <input key={fileKey} type="file" className="input" accept={FILE_ACCEPT} onChange={pickFile} />
-              </Field>
-            </div>
+              {over && <p className="pm-applied is-over"><span>More than the balance</span><b>{n2(info.balance)}</b></p>}
+            </section>
           )}
 
           <section className="pay-history">

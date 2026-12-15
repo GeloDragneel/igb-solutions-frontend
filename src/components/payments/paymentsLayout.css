@@ -1,0 +1,177 @@
+/* Receive Money / Pay Bill popups – sections, cash / bank only, cleaner layout */
+.pm-sec {
+    margin: 14px 0 0;
+    padding: 14px 16px;
+    border: 1px solid var(--border, #e2e8f0);
+    border-radius: 12px;
+    background: var(--card, #fff);
+}
+
+.pm-sec-h {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    margin: 0 0 12px;
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--text, #0f172a);
+}
+
+.pm-sec-h small {
+    font-weight: 500;
+    color: var(--muted, #64748b);
+}
+
+.pm-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 12px 14px;
+}
+
+.pm-grid .span-2 {
+    grid-column: span 2;
+}
+
+.pm-grid .span-3 {
+    grid-column: 1 / -1;
+}
+
+.pm-grid .field {
+    margin: 0;
+}
+
+.pm-amount input {
+    font-weight: 700;
+}
+
+/* same height as the other fields */
+
+/* 2307 – collapsible */
+.pm-wht {
+    padding: 0;
+}
+
+.pm-wht>summary {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 12px 16px;
+    cursor: pointer;
+    list-style: none;
+    font-size: 13px;
+    font-weight: 700;
+}
+
+.pm-wht>summary::-webkit-details-marker {
+    display: none;
+}
+
+.pm-wht>summary::before {
+    content: "▸";
+    color: var(--muted, #64748b);
+    transition: transform .15s;
+}
+
+.pm-wht[open]>summary::before {
+    transform: rotate(90deg);
+}
+
+.pm-wht>summary small {
+    font-weight: 500;
+    color: var(--muted, #64748b);
+}
+
+.pm-wht>summary b {
+    margin-left: auto;
+    font-variant-numeric: tabular-nums;
+}
+
+.pm-wht-body {
+    display: grid;
+    grid-template-columns: 1fr 160px;
+    gap: 10px 14px;
+    padding: 0 16px 14px;
+}
+
+.pm-wht-body .field {
+    margin: 0;
+}
+
+/* attachment */
+.pm-file {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 40px;
+    padding: 6px 8px;
+    border: 1px dashed var(--border, #cbd5e1);
+    border-radius: 10px;
+    background: var(--bg, #f8fafc);
+}
+
+.pm-file label {
+    cursor: pointer;
+}
+
+.pm-file span {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 13px;
+    color: var(--muted, #64748b);
+}
+
+.pm-file span.has {
+    color: var(--text, #0f172a);
+}
+
+/* applied bar */
+.pm-applied {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin: 14px 0 0;
+    padding: 12px 16px;
+    border-radius: 12px;
+    background: rgba(37, 99, 235, .07);
+    font-size: 13px;
+}
+
+.pm-applied small {
+    color: var(--muted, #64748b);
+}
+
+.pm-applied b {
+    margin-left: auto;
+    font-size: 17px;
+    color: #1d4ed8;
+    font-variant-numeric: tabular-nums;
+}
+
+.pm-applied.is-over {
+    background: rgba(220, 38, 38, .08);
+}
+
+.pm-applied.is-over b {
+    color: #b91c1c;
+}
+
+[data-theme="dark"] .pm-applied {
+    background: rgba(96, 165, 250, .12);
+}
+
+@media (max-width: 720px) {
+    .pm-grid {
+        grid-template-columns: 1fr;
+    }
+
+    .pm-grid .span-2 {
+        grid-column: auto;
+    }
+
+    .pm-wht-body {
+        grid-template-columns: 1fr;
+    }
+}
