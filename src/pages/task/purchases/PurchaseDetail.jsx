@@ -382,6 +382,8 @@ function InvoiceForm({ lookups, setLookups, data, onReload }) {
                         discount: Number(l.discount_amount) || 0,
                         vatType: TAX_TYPES.includes(l.vat_type) ? l.vat_type : vatTypeOfLine(l),
                         accountCode: l.account_code || "",
+                        taxTypeId: l.tax_type_id ? String(l.tax_type_id) : "",      // the Tax Type picked on this line
+                        fromSaved: true,
                     }))
                     : [blankLine()],
             }
@@ -466,7 +468,13 @@ function InvoiceForm({ lookups, setLookups, data, onReload }) {
         if (item.tax_type_id) return String(item.tax_type_id);
         return String(taxTypes.find((t) => String(t.name).toLowerCase() === String(item.tax_type || "").toLowerCase())?.id || "");
     };
-    const lineTaxId = (l) => l.taxTypeId || itemTaxId(itemsById[l.itemId]);
+    // a saved line with no Tax Type stored (before the column) → the Tax Type that matches its amount column
+    const taxIdOfVat = (vat) => {
+        const want = { vatable: /^vat$/i, nonvat: /^non[\s-]*vat$/i, exempt: /^vat[\s-]*exempt$/i, zero: /^zero[\s-]*rated$/i }[vat];
+        return want ? String(taxTypes.find((t) => want.test(String(t.name).trim()))?.id || "") : "";
+    };
+    // the line's own Tax Type first (the item's is only the default)
+    const lineTaxId = (l) => l.taxTypeId || (l.fromSaved ? taxIdOfVat(l.vatType) : "") || itemTaxId(itemsById[l.itemId]);
 
     // Discount Type = Setup → Discount List (GET /discount-list: description · value %)
     const [discounts, setDiscounts] = useState([]);
@@ -686,6 +694,7 @@ function InvoiceForm({ lookups, setLookups, data, onReload }) {
             discount: Number(l.discount) || 0,
             vat_type: l.vatType,
             account_code: l.accountCode || null,
+            tax_type_id: lineTaxId(l) ? Number(lineTaxId(l)) : null,
         })),
     });
 
