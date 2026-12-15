@@ -13,7 +13,10 @@ import "./paymentsLayout.css";
 // the one already picked always stays in the list · none found → every account, so it never ends up empty
 const CASH_BANK = /\b(cash|bank|petty|savings?|checking|current account|fund|gcash|maya|paymaya|e-?wallet)\b/i;
 const cashBankOnly = (opts, current) => {
-  const only = opts.filter((o) => !o.value || CASH_BANK.test(o.label || "") || String(o.value) === String(current));
+  // cash / bank = asset accounts (code 1xxxx) with cash / bank in the name · never Cash Sales, Credit Sales, Bank Charges, …
+  const NOT_CASH = /\b(sales|revenue|income|charges?|expenses?|fees?|interest|discount|payable|receivable)\b/i;
+  const only = opts.filter((o) => !o.value || String(o.value) === String(current) ||
+    (/^1/.test(String(o.value)) && CASH_BANK.test(o.label || "") && !NOT_CASH.test(o.label || "")));
   return only.some((o) => o.value) ? only : opts;
 };
 
