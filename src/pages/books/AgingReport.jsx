@@ -116,7 +116,8 @@ export default function AgingReport({ type, mode }) {
   const partyOpts = [{ value: "", label: `All ${party.toLowerCase()}s` }, ...(data?.parties || []).map((p) => ({ value: String(p.id), label: p.name }))];
   // the invoice opens in a popup (/view pages: the record only, no sidebar / top bar) – same as the other reports
   const openInvoice = (r) => {
-    const mod = ar ? "sales" : r.trans_type === "Expenses" ? "expenses" : "purchases";
+    // Payables: a Purchase Order (received, not paid yet) opens the PO
+    const mod = ar ? "sales" : r.trans_type === "PO" ? "purchase-orders" : r.trans_type === "Expenses" ? "expenses" : "purchases";
     setFrame({ title: `${r.party_name} · ${r.document_no || r.invoice_no}`, url: `/view/${mod}/${encodeURIComponent(r.invoice_no)}` });
   };
 
@@ -249,7 +250,7 @@ function GroupRows({ g, buckets, onOpen }) {
       </tr>
       {g.rows.map((r) => (
         <tr key={r.id} className="ag-row" tabIndex={0} onClick={() => onOpen(r)} onKeyDown={(e) => e.key === "Enter" && onOpen(r)}>
-          <td className="ag-sticky ag-doc" title="Open details">{r.document_no || r.invoice_no}</td>
+          <td className="ag-sticky ag-doc" title="Open details">{r.document_no || r.invoice_no}{r.trans_type === "PO" && <span className="ag-id"> · PO</span>}</td>
           <td className="c">{fmtDay(r.date)}</td>
           <td className="c">{r.days}</td>
           {buckets.map((b) => <td key={b.key} className="n">{Number(r[b.key]) ? money(r[b.key]) : ""}</td>)}
