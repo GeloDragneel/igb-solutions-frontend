@@ -1,0 +1,96 @@
+/* Books & Ledger → Customer / Vendor Ledger (Peachtree style) */
+.pl-table {
+    width: 100%;
+    font-size: 13px;
+}
+
+.pl-table th {
+    white-space: nowrap;
+    vertical-align: bottom;
+}
+
+.pl-table td {
+    border-bottom: 0;
+    padding-top: 4px;
+    padding-bottom: 4px;
+    vertical-align: top;
+}
+
+.pl-id {
+    width: 9%;
+    white-space: nowrap;
+}
+
+.pl-party {
+    width: 22%;
+}
+
+.pl-name {
+    display: block;
+    max-width: 300px;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+
+.pl-first td {
+    padding-top: 12px;
+}
+
+.pl-sub td {
+    padding-top: 2px;
+}
+
+.pl-sub td.ta-right {
+    border-top: 1px solid var(--text, #0f172a);
+}
+
+.pl-gap-after td {
+    padding-bottom: 14px;
+    border-bottom: 1px solid var(--border, #e2e8f0);
+}
+
+.pl-total td {
+    padding-top: 12px;
+    padding-bottom: 12px;
+}
+
+.pl-total td.ta-right {
+    border-bottom: 3px double var(--text, #0f172a);
+}
+
+.pl-check {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 13px;
+    align-self: end;
+    padding-bottom: 10px;
+    white-space: nowrap;
+}
+
+/* the header and the Report Total stay on screen while the rows scroll */
+.pl-scroll {
+    max-height: calc(100vh - 330px);
+    overflow: auto;
+}
+
+.pl-table thead th {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    background: var(--card, #fff);
+}
+
+.pl-table tfoot td {
+    position: sticky;
+    bottom: 0;
+    z-index: 2;
+    background: var(--card, #fff);
+    box-shadow: 0 -1px 0 var(--text, #0f172a);
+}
+
+[data-theme="dark"] .pl-table thead th,
+[data-theme="dark"] .pl-table tfoot td {
+    background: var(--card, #0f172a);
+}

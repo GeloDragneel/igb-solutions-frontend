@@ -6,6 +6,7 @@ import { useAuth, apiFetch, apiBlob } from "../../context/AuthContext";
 import { usePeriod } from "../../context/PeriodContext";
 import { useLookups } from "../../context/LookupsContext";
 import "./Ledgers.css";
+import "./PartyLedger.css";
 
 const TABS = [
     { key: "general", label: "General Ledger" },
@@ -226,8 +227,11 @@ export default function Ledgers() {
 
             {tab === "general" && <LedgerPanel key="general" kind="general" />}
             {tab === "summary" && <SummaryLedger />}
-            {tab === "customer" && <LedgerPanel key="customer" kind="customer" />}
-            {tab === "vendor" && <LedgerPanel key="vendor" kind="vendor" />}
+            {/* old Customer / Vendor Ledger (General Ledger lines of one party) */}
+            {/* {tab === "customer" && <LedgerPanel key="customer" kind="customer" />} */}
+            {/* {tab === "vendor" && <LedgerPanel key="vendor" kind="vendor" />} */}
+            {tab === "customer" && <PartyLedger key="customer" kind="customer" />}
+            {tab === "vendor" && <PartyLedger key="vendor" kind="vendor" />}
         </section>
     );
 }
@@ -691,6 +695,216 @@ function GroupRows({ g, beginDate, onOpen }) {
                 <td className="ta-right mono"><strong>{bal(ending)}</strong></td>
             </tr>
             <tr className="gl-gap" aria-hidden="true"><td colSpan={9} /></tr>
+        </>
+    );
+}
+/* =========================================================
+   Customer / Vendor Ledger (Peachtree style): every customer / vendor, its documents and running balance
+   ========================================================= */
+// 12/14/26
+const shortDate = (iso) => {
+    if (!iso) return "";
+    const [y, m, d] = String(iso).slice(0, 10).split("-").map(Number);
+    return `${m}/${d}/${String(y).slice(2)}`;
+};
+const monthText = (ym) => {
+    const [y, m] = String(ym).split("-").map(Number);
+    return m ? `${MONTHS[m - 1].slice(0, 3)} ${y}` : ym;
+};
+
+function PartyLedger({ kind }) {
+    const cfg = LEDGERS[kind];
+    const isVendor = kind === "vendor";
+    const { user } = useAuth();
+    const { from: pFrom, to: pTo } = usePeriod();
+
+    const [filterType, setFilterType] = useState("DM");
+    const [from, setFrom] = useState(pFrom.slice(0, 7));
+    const [to, setTo] = useState(pTo.slice(0, 7));
+    const [branch, setBranch] = useState("current");
+    const [parties, setParties] = useState([]);
+    const [partyId, setPartyId] = useState("");          // "" = all
+    const showAll = false;                                  // with activity only
+
+    const [data, setData] = useState(null);
+    const [loading, setLoading] = useState(false);
+    const [error, setError] = useState("");
+    const [shown, setShown] = useState({ type: "DM", from: pFrom.slice(0, 7), to: pTo.slice(0, 7), branch: "current" });
+    const [frame, setFrame] = useState(null);
+    const { printing, print, preview } = useLedgerPrint(`${cfg.party} Ledger`);
+
+    useEffect(() => {
+        apiFetch(cfg.list)
+            .then((list) => setParties(list.map((p) => ({ value: String(p.id), label: p.name }))))
+            .catch(() => setParties([]));
+    }, [cfg.list, user?.id, user?.caid]);
+
+    const changeType = (t) => {
+        setFilterType(t);
+        if (t === "DM") { setFrom(pFrom.slice(0, 7)); setTo(pTo.slice(0, 7)); }
+        if (t === "DR") { setFrom(pFrom); setTo(pTo); }
+        if (t === "DE") { setFrom(new Date().toISOString().slice(0, 10)); setTo(""); }
+    };
+
+    const search = useCallback(async () => {
+        setLoading(true);
+        setError("");
+        try {
+            const params = { filter_type: filterType, from, to: to || from, branch, all: showAll ? "1" : "0" };
+            if (partyId) params[cfg.param] = partyId;
+            setData(await apiFetch(`${cfg.endpoint}?${new URLSearchParams(params)}`));
+            setShown({ type: filterType, from, to: to || from, branch });
+        } catch (e) {
+            setError(e.message || "Couldn't load the ledger.");
+        } finally {
+            setLoading(false);
+        }
+    }, [cfg, filterType, from, to, branch, partyId, showAll]);
+
+    // loads right away (all customers / vendors)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    useEffect(() => { search(); }, [user?.id, user?.caid]);
+
+    const list = data?.parties || [];
+    const branchOpts = branchOptsFrom(data);
+    const periodText = shown.type === "DM"
+        ? `${monthText(shown.from)} to ${monthText(shown.to)}`
+        : shown.type === "DE" ? shown.from : `${shown.from} to ${shown.to}`;
+
+    // same print as the other ledgers (9 columns: ID, name, date, trans no, type, –, amount, paid, balance)
+    const printParty = (format) => {
+        const num = (v) => (Number(v) ? Number(v) : "");
+        const rows = [];
+        list.forEach((g) => {
+            g.rows.forEach((r, i) => rows.push({ k: "row", c: [i === 0 ? (g.code || "") : "", i === 0 ? g.name : "", shortDate(r.date), r.trans_no, r.type, "", num(r.amount), num(r.paid), r.balance] }));
+            rows.push({ k: "change", c: ["", "", "", "", "", "", g.amount, g.paid, g.balance] });
+            rows.push({ k: "gap", c: [] });
+        });
+        rows.push({ k: "ending", c: ["Report Total", "", "", "", "", "", data?.totals?.amount || 0, data?.totals?.paid || 0, data?.totals?.balance || 0] });
+        print(format, { kind, period: `For the Period From ${periodText}`, party: "", branch: shown.branch, rows });
+    };
+
+    const open = (r) => r.url && setFrame({ title: `${r.type} · ${r.trans_no}`, url: r.url });
+
+    return (
+        <>
+            <header className="jr-head">
+                <h2>{data?.company?.trade_name || " "}</h2>
+                <div className="jr-title">{cfg.party} Ledgers</div>
+                <div>For the Period From {periodText}</div>
+            </header>
+
+            <div className="jr-filters no-print">
+                <div className="field">
+                    <span className="field-label">Filter Type</span>
+                    <SearchSelect value={filterType} onChange={changeType} options={FILTERS} aria-label="Filter Type" />
+                </div>
+                <label className="field">
+                    <span className="field-label">{filterType === "DE" ? "Date of Entry" : "From"}</span>
+                    <input type={filterType === "DM" ? "month" : "date"} className="input" value={from} onChange={(e) => setFrom(e.target.value)} />
+                </label>
+                {filterType !== "DE" && (
+                    <label className="field">
+                        <span className="field-label">To</span>
+                        <input type={filterType === "DM" ? "month" : "date"} className="input" value={to} onChange={(e) => setTo(e.target.value)} />
+                    </label>
+                )}
+                <div className="field rp-account">
+                    <span className="field-label">{cfg.party}</span>
+                    <SearchSelect value={partyId} onChange={setPartyId}
+                        options={[{ value: "", label: `All ${cfg.party.toLowerCase()}s` }, ...parties]}
+                        searchPlaceholder={`Search ${cfg.party.toLowerCase()}...`} aria-label={cfg.party} />
+                </div>
+                {branchOpts.length > 1 && (
+                    <div className="field jr-branch">
+                        <span className="field-label">Branch</span>
+                        <SearchSelect value={branch} onChange={setBranch} options={branchOpts} aria-label="Branch" />
+                    </div>
+                )}
+                {/* with activity only – "Include … with no activity" removed
+                <label className="pl-check">
+                    <input type="checkbox" checked={showAll} onChange={(e) => setShowAll(e.target.checked)} />
+                    Include {cfg.party.toLowerCase()}s with no activity
+                </label> */}
+                <div className="jr-btns">
+                    <button className="btn btn-primary" onClick={search} disabled={loading}>{loading ? "Searching…" : "Search"}</button>
+                    <PrintMenu disabled={loading || !list.length} printing={printing} onPick={printParty} />
+                </div>
+            </div>
+
+            {error && <div className="alert-error" role="alert">{error} <button className="btn btn-sm" onClick={search}>Try again</button></div>}
+
+            <div className="rp-scroll pl-scroll">
+                <table className="table pl-table">
+                    <thead>
+                        <tr>
+                            <th className="pl-id">{cfg.party} ID</th>
+                            <th className="pl-party">{cfg.party}</th>
+                            <th>Date</th>
+                            <th>Trans No</th>
+                            <th>Type</th>
+                            <th className="ta-right">Amount</th>
+                            <th className="ta-right">Paid</th>
+                            <th className="ta-right">Balance</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {loading && Array.from({ length: 10 }).map((_, i) => (
+                            <tr key={i}>{["60%", "70%", "50%", "60%", "40%", "60%", "60%", "60%"].map((w, c) => (
+                                <td key={c} className={c > 4 ? "ta-right" : ""}><span className="sk sk-cell" style={{ width: w }} /></td>
+                            ))}</tr>
+                        ))}
+                        {!loading && data && list.length === 0 && <tr><td colSpan={8} className="empty">No {cfg.party.toLowerCase()}s for this period.</td></tr>}
+                        {!loading && list.map((g) => <PartyRows key={g.id} g={g} onOpen={open} />)}
+                    </tbody>
+                    {!loading && list.length > 0 && (
+                        <tfoot>
+                            <tr className="pl-total">
+                                <td colSpan={5}><strong>Report Total</strong></td>
+                                <td className="ta-right mono"><strong>{n2z(data.totals.amount)}</strong></td>
+                                <td className="ta-right mono"><strong>{n2z(data.totals.paid)}</strong></td>
+                                <td className="ta-right mono"><strong>{n2z(data.totals.balance)}</strong></td>
+                            </tr>
+                        </tfoot>
+                    )}
+                </table>
+            </div>
+
+            {frame && (
+                <Modal title={frame.title} onClose={() => setFrame(null)} size="xxlg">
+                    <iframe src={frame.url} title={frame.title}
+                        style={{ display: "block", width: "100%", height: "78vh", border: 0, borderRadius: 10, background: "var(--bg, #f4f6fb)" }} />
+                </Modal>
+            )}
+            {preview}
+        </>
+    );
+}
+
+/* one customer / vendor: its receivables / payables with what was paid, then its totals */
+function PartyRows({ g, onOpen }) {
+    return (
+        <>
+            {g.rows.map((r, i) => (
+                <tr key={i} className={i === 0 ? "pl-first" : ""}>
+                    <td className="pl-id mono">{i === 0 ? (g.code || "—") : ""}</td>
+                    <td className="pl-party">{i === 0 ? <span className="pl-name" title={g.name}>{g.name}</span> : ""}</td>
+                    <td>{shortDate(r.date)}</td>
+                    <td className="mono">
+                        {r.url ? <button type="button" className="gl-ref" onClick={() => onOpen(r)} title="Open">{r.trans_no}</button> : r.trans_no}
+                    </td>
+                    <td>{r.type}</td>
+                    <td className="ta-right mono">{n2(r.amount)}</td>
+                    <td className="ta-right mono">{n2(r.paid)}</td>
+                    <td className="ta-right mono">{n2z(r.balance)}</td>
+                </tr>
+            ))}
+            <tr className="pl-sub pl-gap-after">
+                <td colSpan={5} />
+                <td className="ta-right mono">{n2z(g.amount)}</td>
+                <td className="ta-right mono">{n2z(g.paid)}</td>
+                <td className="ta-right mono">{n2z(g.balance)}</td>
+            </tr>
         </>
     );
 }
