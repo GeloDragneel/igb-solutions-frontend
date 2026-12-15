@@ -9,6 +9,7 @@ import SearchSelect from "../../components/SearchSelect";
 import { useToast } from "../../components/Toast";
 import { useAuth, apiFetch } from "../../context/AuthContext";
 import { agingExcel, agingPdf, money } from "./agingExport";
+import "./AgingAmount.css";
 
 const pad = (n) => String(n).padStart(2, "0");
 const now = new Date();
@@ -253,11 +254,14 @@ function GroupRows({ g, buckets, onOpen }) {
         <td />
       </tr>
       {g.rows.map((r) => (
-        <tr key={r.id} className="ag-row" tabIndex={0} onClick={() => onOpen(r)} onKeyDown={(e) => e.key === "Enter" && onOpen(r)}>
-          <td className="ag-sticky ag-doc" title="Open details">{r.document_no || r.invoice_no}{r.trans_type === "PO" && <span className="ag-id"> · PO</span>}</td>
+        // only the Amount opens the document – was: <tr … className="ag-row" tabIndex={0} onClick={() => onOpen(r)} onKeyDown={…}>
+        <tr key={r.id} className="ag-row ag-row-static">
+          <td className="ag-sticky ag-doc">{r.document_no || r.invoice_no}{r.trans_type === "PO" && <span className="ag-id"> · PO</span>}</td>
           <td className="c">{fmtDay(r.date)}</td>
           <td className="c">{r.days}</td>
-          <td className="n">{money(r.grand_total)}</td>
+          <td className="n">
+            <button type="button" className="ag-amt" onClick={() => onOpen(r)} title="Open the document">{money(r.grand_total)}</button>
+          </td>
           {buckets.map((b) => <td key={b.key} className="n">{Number(r[b.key]) ? money(r[b.key]) : ""}</td>)}
           <td className="n">{Number(r.paid) ? money(r.paid) : ""}</td>
           <td className="n strong">{money(r.amount_due)}</td>

@@ -1,0 +1,23 @@
+/* Receivables / Payables: the Amount opens the document */
+.ag-amt {
+    padding: 0;
+    border: 0;
+    background: none;
+    font: inherit;
+    color: var(--primary, #2563eb);
+    text-decoration: underline;
+    cursor: pointer;
+}
+
+.ag-amt:hover {
+    color: var(--primary-dark, #1d4ed8);
+}
+
+.ag-row.ag-row-static {
+    cursor: default;
+}
+
+.ag-row.ag-row-static .ag-doc {
+    cursor: default;
+    text-decoration: none;
+}
