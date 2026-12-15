@@ -1053,7 +1053,11 @@ function InvoiceForm({ lookups, setLookups, data, onReload }) {
                                     </SumRow>
                                     <SumRow label="Input VAT"><input className="input ta-right" readOnly value={num4(calc.outputVat)} /></SumRow>
                                 </div>
-                                <SumRow label="Total"><input className="input ta-right inv-total" readOnly value={num4(calc.total)} /></SumRow>
+                                {/* Net of VAT + Input VAT = Total */}
+                                <SumRow label="Net of VAT"><input className="input ta-right" readOnly value={num4(calc.subTotal)} /></SumRow>
+                                <SumRow label="Input VAT"><input className="input ta-right" readOnly value={num4(calc.outputVat)} /></SumRow>
+                                {/* <SumRow label="Total"><input className="input ta-right inv-total" readOnly value={num4(calc.total)} /></SumRow> */}
+                                <SumRow label="Total"><input className="input ta-right inv-total" readOnly value={num4(calc.grandTotal)} /></SumRow>
                             </div>
                         </fieldset>
                     </div>

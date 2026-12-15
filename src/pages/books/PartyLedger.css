@@ -94,3 +94,15 @@
 [data-theme="dark"] .pl-table tfoot td {
     background: var(--card, #0f172a);
 }
+
+/* blank space between customers / vendors */
+.pl-table tr.pl-space td {
+    height: 22px;
+    padding: 0;
+    border: 0;
+    background: var(--bg, #f4f6fb);
+}
+
+.pl-table tr.pl-sub td {
+    font-weight: 600;
+}

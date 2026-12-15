@@ -731,6 +731,7 @@ function PartyLedger({ kind }) {
     const [error, setError] = useState("");
     const [shown, setShown] = useState({ type: "DM", from: pFrom.slice(0, 7), to: pTo.slice(0, 7), branch: "current" });
     const [frame, setFrame] = useState(null);
+    const [paidFor, setPaidFor] = useState(null);          // the row whose payments are shown
     const { printing, print, preview } = useLedgerPrint(`${cfg.party} Ledger`);
 
     useEffect(() => {
@@ -855,7 +856,7 @@ function PartyLedger({ kind }) {
                             ))}</tr>
                         ))}
                         {!loading && data && list.length === 0 && <tr><td colSpan={8} className="empty">No {cfg.party.toLowerCase()}s for this period.</td></tr>}
-                        {!loading && list.map((g) => <PartyRows key={g.id} g={g} onOpen={open} />)}
+                        {!loading && list.map((g) => <PartyRows key={g.id} g={g} onOpen={open} onPaid={setPaidFor} />)}
                     </tbody>
                     {!loading && list.length > 0 && (
                         <tfoot>
@@ -870,6 +871,32 @@ function PartyLedger({ kind }) {
                 </table>
             </div>
 
+            {paidFor && (
+                <Modal title={`Paid · ${paidFor.trans_no}`} onClose={() => setPaidFor(null)} size="lg"
+                    footer={<button className="btn" onClick={() => setPaidFor(null)}>Close</button>}>
+                    <table className="table pl-pay">
+                        <thead>
+                            <tr><th>Date</th><th>Reference</th><th>Kind</th><th>Cash / Bank · Note</th><th className="ta-right">Amount</th></tr>
+                        </thead>
+                        <tbody>
+                            {(paidFor.payments || []).map((x, i) => (
+                                <tr key={i}>
+                                    <td>{shortDate(x.date)}</td>
+                                    <td className="mono">{x.no}</td>
+                                    <td>{x.kind}</td>
+                                    <td className="muted">{x.note || "—"}</td>
+                                    <td className="ta-right mono">{n2z(x.amount)}</td>
+                                </tr>
+                            ))}
+                            {!(paidFor.payments || []).length && <tr><td colSpan={5} className="empty">No payment details.</td></tr>}
+                        </tbody>
+                        <tfoot>
+                            <tr><td colSpan={4}><strong>Total paid</strong> · Amount {n2z(paidFor.amount)} · Balance {n2z(paidFor.balance)}</td>
+                                <td className="ta-right mono"><strong>{n2z(paidFor.paid)}</strong></td></tr>
+                        </tfoot>
+                    </table>
+                </Modal>
+            )}
             {frame && (
                 <Modal title={frame.title} onClose={() => setFrame(null)} size="xxlg">
                     <iframe src={frame.url} title={frame.title}
@@ -882,7 +909,7 @@ function PartyLedger({ kind }) {
 }
 
 /* one customer / vendor: its receivables / payables with what was paid, then its totals */
-function PartyRows({ g, onOpen }) {
+function PartyRows({ g, onOpen, onPaid }) {
     return (
         <>
             {g.rows.map((r, i) => (
@@ -894,8 +921,12 @@ function PartyRows({ g, onOpen }) {
                         {r.url ? <button type="button" className="gl-ref" onClick={() => onOpen(r)} title="Open">{r.trans_no}</button> : r.trans_no}
                     </td>
                     <td>{r.type}</td>
-                    <td className="ta-right mono">{n2(r.amount)}</td>
-                    <td className="ta-right mono">{n2(r.paid)}</td>
+                    <td className="ta-right mono">
+                        {r.url && Number(r.amount) ? <button type="button" className="gl-ref" onClick={() => onOpen(r)} title="Open the document">{n2(r.amount)}</button> : n2(r.amount)}
+                    </td>
+                    <td className="ta-right mono">
+                        {Number(r.paid) ? <button type="button" className="gl-ref" onClick={() => onPaid(r)} title="See the payments">{n2(r.paid)}</button> : ""}
+                    </td>
                     <td className="ta-right mono">{n2z(r.balance)}</td>
                 </tr>
             ))}
@@ -905,6 +936,7 @@ function PartyRows({ g, onOpen }) {
                 <td className="ta-right mono">{n2z(g.paid)}</td>
                 <td className="ta-right mono">{n2z(g.balance)}</td>
             </tr>
+            <tr className="pl-space" aria-hidden="true"><td colSpan={8} /></tr>
         </>
     );
 }
