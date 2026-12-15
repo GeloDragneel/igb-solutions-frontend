@@ -13,6 +13,7 @@ import { ProductForm } from "../../setup/Product";
 import { AccountForm } from "../../setup/ChartOfAccounts";
 import { ACCOUNT_TYPES } from "../../../data/sampleData";
 import PageTour, { useTour } from "../../../components/PageTour";
+import PayBillModal from "../../../components/payments/PayBillModal";
 
 // Receive Inventory form tour (parts that are not on the screen are skipped)
 const col = (n) => () => document.querySelectorAll(".inv-fields .inv-col")[n] || null;
@@ -23,7 +24,7 @@ const RECEIVE_FORM_TOUR = [
   { target: col(2), title: "PO and location", text: "Apply PO#: pick the vendor's PO and its items that are still to receive fill in. Then the Location (store / warehouse) and the attachment." },
   { target: ".inv-lines", title: "Items", text: "Qty and price per item. Lines from a PO can't receive more than what is left on the PO. VAT and net of VAT are worked out for you." },
   { target: ".inv-summary", title: "Totals", text: "Sub Total, the 2307 ATC, Input VAT and Total." },
-  { target: ".inv-actions", title: "Save", text: "SAVE records it and adds the stock. VOID takes the stock back and reopens the PO qty. Receive New starts the next one." },
+  { target: ".inv-actions", title: "Save", text: "SAVE records it and adds the stock. PAY BILL pays the vendor for it (what was already paid on its PO is taken off). VOID takes the stock back and reopens the PO qty. Receive New starts the next one." },
 ];
 
 const today = () => new Date().toISOString().slice(0, 10);
@@ -168,6 +169,7 @@ function ReceiveForm({ lookups, setLookups, data, onReload }) {
   const [newAccount, setNewAccount] = useState(null);   // { row, name }
   const [coa, setCoa] = useState(null);                 // /accounts – full chart (types, parents) for the New Account popup
   const [pendingFile, setPendingFile] = useState(null);
+  const [paying, setPaying] = useState(false);          // Pay Bill (same popup as Purchases)
   const fileRef = useRef(null);
 
   const set = (k, v) => setF((x) => ({ ...x, [k]: v }));
@@ -505,10 +507,21 @@ function ReceiveForm({ lookups, setLookups, data, onReload }) {
           </button>
           <button className="btn" onClick={() => navigate(backTo)}>Close</button>
           <button className="btn btn-warning" disabled={!saved || isVoid} onClick={() => setConfirmVoid(true)}>VOID</button>
+          <button className="btn btn-info" disabled={!saved || isVoid} onClick={() => setPaying(true)}
+            title={saved ? "Pay this receipt (what was already paid on its PO is taken off)" : "Save it first"}>PAY BILL</button>
           <button className="btn btn-primary" disabled={isVoid || saving} onClick={save}>{saving ? "SAVING…" : "SAVE"}</button>
         </div>
       </div>
 
+      {paying && (
+        <PayBillModal
+          type="grn"
+          invoiceNo={f.no}
+          accounts={lookups.accounts || []}
+          onClose={() => setPaying(false)}
+          onDone={() => { setPaying(false); onReload(); }}
+        />
+      )}
       {confirmVoid && (
         <ConfirmDialog
           title={`Void ${f.no}?`}
