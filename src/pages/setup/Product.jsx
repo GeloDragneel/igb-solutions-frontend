@@ -132,7 +132,8 @@ export default function Products() {
     { key: "item_class", label: "Item Class", render: (r) => r.item_class || "—" },
     { key: "price", label: "Selling Price", align: "right", value: (r) => r.price, render: (r) => <span className="mono">{num(r.price, 4)}</span> },
     { key: "last_unit_cost", label: "Last Unit Cost", align: "right", value: (r) => r.last_unit_cost, render: (r) => <span className="mono">{num(r.last_unit_cost, 4)}</span> },
-    { key: "tax_type", label: "Tax Type", render: (r) => r.tax_type || "—" },
+    // Tax Type hidden (the product's tax type is only the default – each transaction line has its own)
+    // { key: "tax_type", label: "Tax Type", render: (r) => r.tax_type || "—" },
   ];
 
   const actions = [

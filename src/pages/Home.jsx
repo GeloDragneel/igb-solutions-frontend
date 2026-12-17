@@ -399,6 +399,22 @@ export default function Home() {
         return () => { alive = false; };
     }, [latest, user?.id, user?.caid, rev]);
 
+    // Accounts receivable / payable = Books & Ledger → Receivables / Payables (Account Receivable / Payable as of the period's last month)
+    //   same report: partly paid invoices with their balance, Purchase Orders on the payables side
+    const [aging, setAging] = useState({ ar: undefined, ap: undefined });      // undefined = loading · false = failed · { total, count }
+    useEffect(() => {
+        let alive = true;
+        setAging({ ar: undefined, ap: undefined });
+        const one = (type) => cget(`/reports/aging?${new URLSearchParams({ type, branch: "current", filter_type: "AS", from: toMonth })}`)
+            .then((r) => {
+                const open = (r?.rows || []).filter((x) => Number(x.amount_due) > 0.004);
+                return { total: Math.round(open.reduce((n, x) => n + Number(x.amount_due || 0), 0) * 100) / 100, count: open.length };
+            })
+            .catch(() => false);
+        Promise.all([one("ar"), one("ap")]).then(([ar, ap]) => alive && setAging({ ar, ap }));
+        return () => { alive = false; };
+    }, [toMonth, user?.id, user?.caid, rev]);
+
     const deadlines = useMemo(() => birDeadlines(new Date(), { vat, corp }, 120, forms), [vat, corp, forms]);
     const upcoming = deadlines.filter((d) => d.days >= -5).slice(0, 6);
     // "All deadlines" popup: the next 12 months
@@ -453,8 +469,11 @@ export default function Home() {
     const tiles = [
         { label: "Sales", value: data?.sales.total, sub: data ? `${data.sales.count} invoices` : "", icon: "receipt", g: "hd-g1", ready: !!data, failed: false, spark: trend.map((t) => t.sales), to: "/task/sales" },
         { label: "Purchases & expenses", value: costs, sub: data ? `${data.buy.count} records` : "", icon: "cart", g: "hd-g2", ready: !!data, failed: false, spark: trend.map((t) => t.costs), to: "/task/purchases" },
-        { label: "Accounts receivable", value: pay ? pay.ar?.total : undefined, sub: pay ? `${pay.ar?.count ?? 0} unpaid invoice${pay.ar?.count === 1 ? "" : "s"} · no receipt yet` : "", icon: "wallet", g: "hd-g3", ready: !!pay, failed: pay === false, spark: null, to: "/books/receivables" },
-        { label: "Accounts payable", value: pay ? pay.ap?.total : undefined, sub: pay ? `${pay.ap?.count ?? 0} unpaid bill${pay.ap?.count === 1 ? "" : "s"} · no payment yet` : "", icon: "cart", g: "hd-g5", ready: !!pay, failed: pay === false, spark: null, to: "/books/payables" },
+        // old: from /bir/payables (only invoices with no receipt / payment at all)
+        // { label: "Accounts receivable", value: pay ? pay.ar?.total : undefined, sub: pay ? `${pay.ar?.count ?? 0} unpaid invoice${pay.ar?.count === 1 ? "" : "s"} · no receipt yet` : "", icon: "wallet", g: "hd-g3", ready: !!pay, failed: pay === false, spark: null, to: "/books/receivables" },
+        // { label: "Accounts payable", value: pay ? pay.ap?.total : undefined, sub: pay ? `${pay.ap?.count ?? 0} unpaid bill${pay.ap?.count === 1 ? "" : "s"} · no payment yet` : "", icon: "cart", g: "hd-g5", ready: !!pay, failed: pay === false, spark: null, to: "/books/payables" },
+        { label: "Accounts receivable", value: aging.ar ? aging.ar.total : undefined, sub: aging.ar ? `${aging.ar.count} open invoice${aging.ar.count === 1 ? "" : "s"} · as of ${fmtDate(to)}` : "", icon: "wallet", g: "hd-g3", ready: !!aging.ar, failed: aging.ar === false, spark: null, to: "/books/receivables" },
+        { label: "Accounts payable", value: aging.ap ? aging.ap.total : undefined, sub: aging.ap ? `${aging.ap.count} open bill${aging.ap.count === 1 ? "" : "s"} / PO${aging.ap.count === 1 ? "" : "s"} · as of ${fmtDate(to)}` : "", icon: "cart", g: "hd-g5", ready: !!aging.ap, failed: aging.ap === false, spark: null, to: "/books/payables" },
     ];
 
     // src = the /bir/payables answer the tile's filed / paid pill comes from
