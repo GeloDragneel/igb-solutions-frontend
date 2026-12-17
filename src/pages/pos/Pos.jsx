@@ -320,28 +320,31 @@ export default function Pos() {
     /* ---------- items ---------- */
     // per item: everything in the cart, in base units
     const inCart = useMemo(() => cart.reduce((m, l) => ({ ...m, [l.item.id]: (m[l.item.id] || 0) + baseOf(l) }), {}), [cart]);
+    // what is left to sell = stock − what is already in this sale (base units) · Non-stock / Service: never "Out"
+    const leftOf = useCallback((i) => (i.track === false ? Infinity : Math.round(((Number(i.stock) || 0) - (inCart[i.id] || 0)) * 10000) / 10000), [inCart]);
     const shown = useMemo(() => {
         const q = query.trim().toLowerCase();
         return items.filter((i) => {
-            if (filter === "stock" && avail(i) <= 0) return false;
-            if (filter === "low" && !(avail(i) > 0 && avail(i) <= 5)) return false;
-            if (filter === "out" && avail(i) > 0) return false;
+            if (filter === "stock" && leftOf(i) <= 0) return false;
+            if (filter === "low" && !(leftOf(i) > 0 && leftOf(i) <= 5)) return false;
+            if (filter === "out" && leftOf(i) > 0) return false;
             return !q || `${i.name} ${i.code} ${i.upc}`.toLowerCase().includes(q);
         });
-    }, [items, query, filter]);
+    }, [items, query, filter, leftOf]);
     const counts = useMemo(() => ({
         all: items.length,
-        stock: items.filter((i) => avail(i) > 0).length,
-        low: items.filter((i) => avail(i) > 0 && avail(i) <= 5).length,
-        out: items.filter((i) => avail(i) <= 0).length,
-    }), [items]);
+        stock: items.filter((i) => leftOf(i) > 0).length,
+        low: items.filter((i) => leftOf(i) > 0 && leftOf(i) <= 5).length,
+        out: items.filter((i) => leftOf(i) <= 0).length,
+    }), [items, leftOf]);
 
     // o = { unit, variant, serials, price } – picked in the item's dialog (Unit List / variant / serial numbers)
     const add = useCallback((item, n = 1, o = {}) => {
         const unitVal = o.unit?.value || 1;
         const have = (inCart[item.id] || 0) + n * unitVal;
         if (!settings?.allow_negative && have > avail(item) + 1e-9) {
-            notify(item.stock > 0 ? `Only ${qtyText(item.stock)} left of ${item.name}.` : `${item.name} is out of stock.`, "error");
+            const left = Math.max(0, avail(item) - (inCart[item.id] || 0));
+            notify(left > 0 ? `Only ${qtyText(left)} left of ${item.name}.` : `${item.name} is out of stock.`, "error");
             return;
         }
         const key = keyOf(item, o);
@@ -362,7 +365,7 @@ export default function Pos() {
         if (q === 0) return setCart((c) => c.filter((l) => l.key !== key));
         if (line.serials) return notify("Serial numbers: remove the line and pick them again.", "error");
         const other = (inCart[line.item.id] || 0) - baseOf(line);
-        if (!settings?.allow_negative && other + q * (line.unit?.value || 1) > avail(line.item) + 1e-9) return notify(`Only ${qtyText(line.item.stock)} left of ${line.item.name}.`, "error");
+        if (!settings?.allow_negative && other + q * (line.unit?.value || 1) > avail(line.item) + 1e-9) return notify(`Only ${qtyText(Math.max(0, line.item.stock - other))} left of ${line.item.name}.`, "error");
         setCart((c) => c.map((l) => (l.key === key ? { ...l, qty: q } : l)));
     };
     const patchLine = (key, patch) => setCart((c) => c.map((l) => (l.key === key ? { ...l, ...patch } : l)));
@@ -562,8 +565,9 @@ export default function Pos() {
                         </div>
                         <div className={`pos-grid ${shown.length <= 12 ? "is-few" : ""}`}>
                             {shown.map((i) => {
-                                const out = avail(i) <= 0 && !settings?.allow_negative;
                                 const n = inCart[i.id];
+                                const left = leftOf(i);                                  // stock − what is in this sale
+                                const out = left <= 0 && !settings?.allow_negative;
                                 const tag = i.kind === "master" && i.variants ? `${i.variants} variants` : i.kind === "serial" ? "Serial no." : i.kind === "assembly" ? "Assembly" : i.units?.length > 1 ? `${i.units.length} units` : i.sold_by_amount ? "By amount ₱" : "";
                                 return (
                                     <button key={i.id} className={`pos-item ${out ? "is-out" : ""} ${n ? "is-in" : ""}`} onClick={() => tap(i)} disabled={out} title={i.name}>
@@ -571,7 +575,7 @@ export default function Pos() {
                                         {n ? <span className="pos-item-n">{qtyText(n)}</span> : null}
                                         {i.track === false
                                             ? <span className="pos-stock is-svc">{i.kind === "service" ? "Service" : "Non-stock"}</span>
-                                            : <span className={`pos-stock ${i.stock <= 0 ? "is-zero" : i.stock <= 5 ? "is-low" : ""}`}>{i.stock <= 0 ? "Out" : `${(Math.round(i.stock * 100) / 100).toLocaleString("en-PH")} left`}</span>}
+                                            : <span className={`pos-stock ${left <= 0 ? "is-zero" : left <= 5 ? "is-low" : ""}`}>{left <= 0 ? "Out" : `${(Math.round(left * 100) / 100).toLocaleString("en-PH")} left`}</span>}
                                         <div className="pos-item-body">
                                             <b>{i.name}</b>
                                             <small>{i.code}{tag && <em className="pos-item-tag">{tag}</em>}</small>
@@ -718,6 +722,7 @@ export default function Pos() {
                 const price = line?.price ?? o.price ?? o.variant?.price ?? (o.unit?.price || undefined) ?? it?.price;
                 return it ? (
                     <QtyDialog item={it} price={price} unitName={o.unit?.name || it.unit} current={dlg.edit ? line?.qty || 0 : 0} edit={!!dlg.edit}
+                        left={it.track === false ? null : Math.round(((Number(it.stock) || 0) - (inCart[it.id] || 0) + (dlg.edit && line ? baseOf(line) : 0)) * 10000) / 10000}
                         onClose={() => setDlg(null)}
                         onSave={(q) => {
                             if (dlg.edit) setQty(dlg.key, q);
@@ -1136,7 +1141,7 @@ function DiscountDialog({ value, max, onClose, onSave }) {
 /* =========================================================
    Amount (₱) or quantity for an item – Sold by (Setup → Products)
    ========================================================= */
-function QtyDialog({ item, price, unitName, current, edit, onClose, onSave }) {
+function QtyDialog({ item, price, unitName, current, edit, left, onClose, onSave }) {
     // Sold by (Setup → Products): Fixed amount only → ₱ only · both → ₱ / quantity
     const amountOnly = item.sold_by_amount && item.sold_by_qty === false;
     const unit = String(unitName || "").trim() || "qty";
@@ -1184,7 +1189,7 @@ function QtyDialog({ item, price, unitName, current, edit, onClose, onSave }) {
                     {mode === "amt"
                         ? <>= <b>{qtyText(Math.round(qty * 1000) / 1000)}</b> {unit}</>
                         : <>= <b>{peso(amt)}</b></>}
-                    {item.track !== false && item.stock > 0 && <span> · {qtyText(item.stock)} left</span>}
+                    {item.track !== false && left != null && <span> · {left > 0 ? `${qtyText(left)} left` : "none left"}</span>}
                 </div>
                 <div className="pos-quick">
                     {presets.map((x) => <button key={x} type="button" onClick={() => setV(String(x))}>{mode === "amt" ? `₱${x.toLocaleString()}` : `${x} ${unit}`}</button>)}
