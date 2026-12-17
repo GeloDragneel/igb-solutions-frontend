@@ -8,7 +8,7 @@ import Modal, { Field } from "../../components/Modal";
 import ConfirmDialog from "../../components/ConfirmDialog";
 import SearchSelect from "../../components/SearchSelect";
 import { useToast } from "../../components/Toast";
-import { useAuth, apiFetch } from "../../context/AuthContext";
+import { useAuth, apiFetch, apiForm, apiBlob } from "../../context/AuthContext";
 import { ContactForm } from "../setup/Contacts";
 import { AccountForm } from "../setup/ChartOfAccounts";
 import { ACCOUNT_TYPES } from "../../data/sampleData";
@@ -132,7 +132,10 @@ export default function FixedAssets() {
       key: "name", label: "Asset", render: (r) => (
         <div>
           <div className="strong">{r.name}</div>
-          <div className="muted small">{[r.category, r.location, r.vendor_name].filter(Boolean).join(" · ")}</div>
+          <div className="muted small">
+            {[r.category, r.location, r.vendor_name].filter(Boolean).join(" · ")}
+            {Number(r.attachments) > 0 && <span title={`${r.attachments} attachment(s)`}>{[r.category, r.location, r.vendor_name].some(Boolean) ? " · " : ""}📎 {r.attachments}</span>}
+          </div>
         </div>
       )
     },
@@ -149,6 +152,7 @@ export default function FixedAssets() {
   const rowActions = (r) => [
     { label: "Depreciation Schedule", onClick: () => setSchedule(r) },
     { label: "Edit", onClick: () => openEdit(r) },
+    { label: "Attachments", onClick: () => openEdit(r) },
     r.status === "active"
       ? { label: "Dispose", onClick: () => setDispose({ id: r.id, name: r.name, disposed_date: today(), disposal_amount: "", remarks: "" }) }
       : { label: "Restore (undo disposal)", onClick: () => restore(r) },
@@ -236,6 +240,7 @@ function AssetModal({ initial, accounts, vendors, onAccountAdded, onVendorAdded,
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
   const set = (k, v) => setF((x) => ({ ...x, [k]: v }));
+  const [pending, setPending] = useState([]);              // files picked before a new asset is saved
 
   /* ---------- + New Vendor (same popup as Expenses) ---------- */
   const [newVendor, setNewVendor] = useState(null);       // typed name
@@ -314,6 +319,11 @@ function AssetModal({ initial, accounts, vendors, onAccountAdded, onVendorAdded,
         asset_account: f.asset_account, accum_dep_account: f.accum_dep_account, dep_expense_account: f.dep_expense_account, remarks: f.remarks || null,
       };
       const res = await apiFetch(f.id ? `${API}/${f.id}` : API, { method: f.id ? "PUT" : "POST", body: JSON.stringify(body) });
+      // new asset: the files picked before saving go up now (S3 Fixed_Asset)
+      if (!f.id && pending.length && res.id) {
+        try { await uploadFiles(res.id, pending); }
+        catch (e) { notify(`Saved, but the attachments failed: ${e.message || "upload error"}`, "error"); }
+      }
       onSaved(res.message || "Asset saved");
     } catch (e) {
       setError(e.message || "Couldn't save.");
@@ -365,6 +375,8 @@ function AssetModal({ initial, accounts, vendors, onAccountAdded, onVendorAdded,
               onAddNew={(typed) => openNewAccount("dep_expense_account", typed)} addNewLabel="New Account" />}</div>
       </div>
       <Field label="Remarks"><input className="input" value={f.remarks || ""} onChange={(e) => set("remarks", e.target.value)} /></Field>
+
+      <AssetFiles assetId={f.id} pending={pending} setPending={setPending} />
 
       {newVendor !== null && (
         <ContactForm
@@ -557,6 +569,223 @@ function DisposeModal({ initial, onClose, onSaved }) {
       <Field label="Disposal date"><input type="date" className="input" value={f.disposed_date} onChange={(e) => setF({ ...f, disposed_date: e.target.value })} /></Field>
       <Field label="Proceeds (if sold)"><input className="input ta-right" inputMode="decimal" value={f.disposal_amount} onChange={(e) => setF({ ...f, disposal_amount: cleanNum(e.target.value) })} /></Field>
       <Field label="Remarks"><input className="input" value={f.remarks} onChange={(e) => setF({ ...f, remarks: e.target.value })} /></Field>
+    </Modal>
+  );
+}
+
+/* ---------- Attachments (several per asset · S3 folder Fixed_Asset) ---------- */
+const MAX_MB = 10;
+const ACCEPT = ".pdf,.jpg,.jpeg,.png,.gif,.webp,.doc,.docx,.xls,.xlsx,.csv,.txt";
+const fileSize = (b) => (b >= 1048576 ? `${(b / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1024))} KB`);
+async function uploadFiles(assetId, files) {
+  const fd = new FormData();
+  files.forEach((file) => fd.append("files[]", file));
+  return apiForm(`${API}/${assetId}/attachments`, fd);
+}
+
+function AssetFiles({ assetId, pending, setPending }) {
+  const notify = useToast();
+  const [files, setFiles] = useState(assetId ? null : []);
+  const [busy, setBusy] = useState(false);
+  const [drag, setDrag] = useState(false);
+  const [toRemove, setToRemove] = useState(null);
+
+  useEffect(() => {
+    if (!assetId) return;
+    apiFetch(`${API}/${assetId}/attachments`).then(setFiles).catch(() => setFiles([]));
+  }, [assetId]);
+
+  const pick = async (list) => {
+    const all = Array.from(list || []);
+    const big = all.filter((x) => x.size > MAX_MB * 1048576);
+    if (big.length) notify(`${big.map((x) => x.name).join(", ")}: over ${MAX_MB} MB, not added.`, "error");
+    const ok = all.filter((x) => x.size <= MAX_MB * 1048576);
+    if (!ok.length) return;
+    if (!assetId) { setPending((p) => [...p, ...ok]); return; }        // new asset: uploaded on Save
+    setBusy(true);
+    try {
+      const res = await uploadFiles(assetId, ok);
+      setFiles((x) => [...(x || []), ...(res.files || [])]);
+      notify(res.message || "Attached");
+    } catch (e) {
+      notify(e.message || "Couldn't upload.", "error");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  // opens in a viewer popup – ‹ › (or ← →) slide through all the files of this asset
+  const [view, setView] = useState(null);                  // index in files
+  const open = (file) => setView(Math.max(0, (files || []).findIndex((y) => y.id === file.id)));
+
+  const remove = async () => {
+    const file = toRemove;
+    setToRemove(null);
+    try {
+      const res = await apiFetch(`${API}/${assetId}/attachments/${file.id}`, { method: "DELETE" });
+      setFiles((x) => (x || []).filter((y) => y.id !== file.id));
+      notify(res.message || "Removed");
+    } catch (e) { notify(e.message || "Couldn't remove.", "error"); }
+  };
+
+  const count = (files?.length || 0) + pending.length;
+  return (
+    <div className="field" style={{ marginTop: 6 }}>
+      <span className="field-label">Attachments {count > 0 && <span className="muted">({count})</span>}</span>
+      <label
+        onDragOver={(e) => { e.preventDefault(); setDrag(true); }}
+        onDragLeave={() => setDrag(false)}
+        onDrop={(e) => { e.preventDefault(); setDrag(false); pick(e.dataTransfer.files); }}
+        style={{
+          display: "flex", alignItems: "center", gap: 10, padding: "10px 12px", border: `1px dashed ${drag ? "var(--primary, #2563eb)" : "var(--border, #cbd5e1)"}`,
+          borderRadius: 10, cursor: busy ? "wait" : "pointer", background: drag ? "rgba(37,99,235,.06)" : "transparent"
+        }}>
+        <span className="btn btn-sm" style={{ pointerEvents: "none" }}>{busy ? "Uploading…" : "📎 Attach files"}</span>
+        <span className="muted small">Drop files here or click · several at once · PDF, images, Word, Excel · up to {MAX_MB} MB each</span>
+        <input type="file" multiple hidden accept={ACCEPT} disabled={busy} onChange={(e) => { pick(e.target.files); e.target.value = ""; }} />
+      </label>
+
+      {files === null && <span className="sk sk-cell" style={{ display: "block", width: "50%", marginTop: 8 }} />}
+      {count > 0 && (
+        <ul style={{ listStyle: "none", margin: "8px 0 0", padding: 0, display: "grid", gap: 4 }}>
+          {(files || []).map((x) => (
+            <li key={`s${x.id}`} style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13 }}>
+              <button type="button" className="link-btn" onClick={() => open(x)} title="Open"
+                style={{ border: 0, background: "none", padding: 0, color: "var(--primary, #2563eb)", textDecoration: "underline", cursor: "pointer", textAlign: "left" }}>{x.name}</button>
+              <span className="muted small">{fileSize(x.size)} · {fmtDay(x.date)}{x.uploaded_by ? ` · ${x.uploaded_by}` : ""}</span>
+              <button type="button" className="btn btn-sm" style={{ marginLeft: "auto" }} onClick={() => setToRemove(x)} aria-label={`Remove ${x.name}`}>✕</button>
+            </li>
+          ))}
+          {pending.map((x, i) => (
+            <li key={`p${i}`} style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13 }}>
+              <span>{x.name}</span>
+              <span className="muted small">{fileSize(x.size)} · uploaded on Save</span>
+              <button type="button" className="btn btn-sm" style={{ marginLeft: "auto" }} onClick={() => setPending((p) => p.filter((_, j) => j !== i))} aria-label={`Remove ${x.name}`}>✕</button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {view !== null && files?.length > 0 && (
+        <FileViewer assetId={assetId} files={files} index={Math.min(view, files.length - 1)} setIndex={setView} onClose={() => setView(null)} />
+      )}
+      {toRemove && (
+        <ConfirmDialog title={`Remove ${toRemove.name}?`} message="The file is deleted from storage." confirmLabel="Remove"
+          onCancel={() => setToRemove(null)} onConfirm={remove} />
+      )}
+    </div>
+  );
+}
+
+/* ---------- viewer: PDF / image in the popup, ‹ › to slide, Download ---------- */
+const kindOf = (file) => {
+  const n = String(file.name || "").toLowerCase();
+  const m = String(file.mime || "").toLowerCase();
+  if (m.includes("pdf") || n.endsWith(".pdf")) return "pdf";
+  if (m.startsWith("image/") || /\.(jpe?g|png|gif|webp)$/.test(n)) return "image";
+  if (m.startsWith("text/") || /\.(txt|csv)$/.test(n)) return "text";
+  return "other";
+};
+
+function FileViewer({ assetId, files, index, setIndex, onClose }) {
+  const [urls, setUrls] = useState({});                    // file id → object URL (kept while the viewer is open)
+  const [error, setError] = useState("");
+  const file = files[index];
+  const kind = kindOf(file);
+  const many = files.length > 1;
+  const go = useCallback((d) => setIndex((i) => (i + d + files.length) % files.length), [files.length, setIndex]);
+
+  useEffect(() => {
+    if (!file || urls[file.id]) return;
+    let alive = true;
+    setError("");
+    apiBlob(`${API}/${assetId}/attachments/${file.id}`)
+      .then((b) => {
+        const typed = kind === "pdf" ? new Blob([b], { type: "application/pdf" }) : b;
+        if (alive) setUrls((u) => ({ ...u, [file.id]: URL.createObjectURL(typed) }));
+      })
+      .catch((e) => alive && setError(e.message || "Couldn't load the file."));
+    return () => { alive = false; };
+  }, [assetId, file, kind, urls]);
+
+  // free the files when the viewer closes
+  const urlsRef = useMemo(() => ({ current: {} }), []);
+  urlsRef.current = urls;
+  useEffect(() => () => Object.values(urlsRef.current).forEach((u) => URL.revokeObjectURL(u)), [urlsRef]);
+
+  // ← → slide · Esc is handled by the Modal
+  useEffect(() => {
+    const k = (e) => {
+      if (!many) return;
+      if (e.key === "ArrowLeft") { e.preventDefault(); go(-1); }
+      if (e.key === "ArrowRight") { e.preventDefault(); go(1); }
+    };
+    window.addEventListener("keydown", k);
+    return () => window.removeEventListener("keydown", k);
+  }, [go, many]);
+
+  const url = urls[file.id];
+  const download = () => {
+    if (!url) return;
+    const a = Object.assign(document.createElement("a"), { href: url, download: file.name });
+    document.body.append(a);
+    a.click();
+    a.remove();
+  };
+  const arrow = (side) => ({
+    position: "absolute", top: "50%", [side]: 10, transform: "translateY(-50%)", zIndex: 2,
+    width: 42, height: 42, borderRadius: "50%", border: 0, cursor: "pointer", fontSize: 24, lineHeight: "42px",
+    background: "rgba(15,23,42,.55)", color: "#fff", boxShadow: "0 2px 8px rgba(0,0,0,.25)",
+  });
+
+  return (
+    <Modal
+      title={`${file.name}${many ? ` · ${index + 1} / ${files.length}` : ""}`}
+      onClose={onClose}
+      size="xxlg"
+      footer={
+        <>
+          {many && <button className="btn" onClick={() => go(-1)}>‹ Previous</button>}
+          {many && <button className="btn" onClick={() => go(1)}>Next ›</button>}
+          <span style={{ flex: 1 }} />
+          <button className="btn" onClick={onClose}>Close</button>
+          <button className="btn btn-primary" onClick={download} disabled={!url}>Download</button>
+        </>
+      }
+    >
+      <div style={{ position: "relative", height: "72vh", borderRadius: 10, overflow: "hidden", background: "var(--bg, #f1f5f9)", display: "grid", placeItems: "center" }}>
+        {many && <button type="button" style={arrow("left")} onClick={() => go(-1)} aria-label="Previous file">‹</button>}
+        {many && <button type="button" style={arrow("right")} onClick={() => go(1)} aria-label="Next file">›</button>}
+
+        {error ? <div className="alert-error" role="alert">{error}</div>
+          : !url ? <span className="muted">Loading…</span>
+            : kind === "image" ? <img src={url} alt={file.name} style={{ maxWidth: "100%", maxHeight: "100%", objectFit: "contain" }} />
+              : kind === "pdf" || kind === "text" ? <iframe src={url} title={file.name} style={{ width: "100%", height: "100%", border: 0, background: "#fff" }} />
+                : (
+                  <div style={{ textAlign: "center", padding: 20 }}>
+                    <div style={{ fontSize: 44 }}>📄</div>
+                    <p className="strong" style={{ margin: "8px 0 4px" }}>{file.name}</p>
+                    <p className="muted small" style={{ margin: "0 0 12px" }}>This file type can't be shown here (Word / Excel). Download it to open it.</p>
+                    <button className="btn btn-primary" onClick={download}>Download</button>
+                  </div>
+                )}
+      </div>
+
+      {/* thumbnails strip: click to jump */}
+      {many && (
+        <div style={{ display: "flex", gap: 6, marginTop: 10, overflowX: "auto" }}>
+          {files.map((x, i) => (
+            <button key={x.id} type="button" onClick={() => setIndex(i)} title={x.name}
+              style={{
+                flex: "0 0 auto", maxWidth: 180, padding: "6px 10px", borderRadius: 8, cursor: "pointer", fontSize: 12,
+                border: `1px solid ${i === index ? "var(--primary, #2563eb)" : "var(--border, #e2e8f0)"}`,
+                background: i === index ? "rgba(37,99,235,.08)" : "var(--card, #fff)", color: "inherit",
+                overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap"
+              }}>
+              {kindOf(x) === "image" ? "🖼" : kindOf(x) === "pdf" ? "📕" : "📄"} {x.name}
+            </button>
+          ))}
+        </div>
+      )}
     </Modal>
   );
 }
