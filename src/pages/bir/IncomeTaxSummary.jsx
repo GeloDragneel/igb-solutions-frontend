@@ -687,8 +687,8 @@ export default function IncomeTaxSummary({ embedded = false, userIds = "", from:
                 <div className="jr-btns">
                     {!embedded && <button className="btn btn-primary" onClick={load} disabled={loading}>{loading ? "Searching…" : "Search"}</button>}
                     <button className="btn" onClick={printXlsx} disabled={!st || loading || printing}>{printing ? "Printing…" : "Print"}</button>
-                    <button className="btn" onClick={askSave} disabled={!st || loading || busy}>Save Adj.</button>
-                    <button className="btn btn-primary-soft" onClick={loadSaved} disabled={loading || busy}>Adjusted</button>
+                    {/* <button className="btn" onClick={askSave} disabled={!st || loading || busy}>Save Adj.</button> */}
+                    {/* <button className="btn btn-primary-soft" onClick={loadSaved} disabled={loading || busy}>Adjusted</button> */}
                 </div>
             </div>
 
