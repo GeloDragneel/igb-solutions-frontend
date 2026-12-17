@@ -377,18 +377,26 @@ export default function Home() {
         const qStart = new Date(qEnd.getFullYear(), qEnd.getMonth() - 2, 1);
         const q = Math.floor(qEnd.getMonth() / 3) + 1;
         const prevEnd = new Date(qEnd.getFullYear(), qEnd.getMonth() - 3, 1);
+        // VAT: the quarter we are in (the 2550Q being prepared – Dec 2026 → Q4 Oct–Dec), up to the period's end
+        const cur = new Date(ref.getTime() - 86400000);                                     // last day inside the period / today
+        const cqStart = new Date(cur.getFullYear(), Math.floor(cur.getMonth() / 3) * 3, 1);
+        const cq = Math.floor(cur.getMonth() / 3) + 1;
         return {
+            vqFrom: ym(cqStart.getFullYear(), cqStart.getMonth()), vqTo: ym(cur.getFullYear(), cur.getMonth()),
+            vqLabel: `Q${cq} ${cur.getFullYear()}`,
             month: ym(lm.getFullYear(), lm.getMonth()), monthLabel: `${MONTHS[lm.getMonth()]} ${lm.getFullYear()}`,
             qFrom: ym(qStart.getFullYear(), qStart.getMonth()), qTo: ym(qEnd.getFullYear(), qEnd.getMonth()),
             qLabel: `Q${q} ${qEnd.getFullYear()}`, q, year: qEnd.getFullYear(),
             prevTo: q > 1 ? ym(prevEnd.getFullYear(), prevEnd.getMonth()) : null,
         };
     }, [toMonth]);
-    const [payQ, setPayQ] = useState(null);           // /bir/payables for the last quarter  (VAT)
+    const [payQ, setPayQ] = useState(null);           // /bir/payables for the last quarter
+    const [payV, setPayV] = useState(null);           // /bir/payables for the current quarter to date (VAT tile)
     const [payM, setPayM] = useState(null);           // /bir/payables for the last month    (EWT, compensation)
     useEffect(() => {
         let alive = true;
-        setPayQ(null); setPayM(null); setIncomeTax(undefined);
+        setPayQ(null); setPayM(null); setPayV(null); setIncomeTax(undefined);
+        cget(`/bir/payables?from=${latest.vqFrom}&to=${latest.vqTo}`).then((d) => alive && setPayV(d)).catch(() => alive && setPayV(false));
         cget(`/bir/payables?from=${latest.qFrom}&to=${latest.qTo}`).then((d) => alive && setPayQ(d)).catch(() => alive && setPayQ(false));
         cget(`/bir/payables?from=${latest.month}&to=${latest.month}`).then((d) => alive && setPayM(d)).catch(() => alive && setPayM(false));
         // income tax of the quarter = year-to-date payable up to this quarter − year-to-date up to the previous one
@@ -451,7 +459,7 @@ export default function Home() {
     const costs = data ? data.buy.purchases + data.buy.expenses : 0;
     const net = data ? data.sales.total - costs : 0;
     // VAT on Home = the BIR return numbers (all branches, sales + purchases/expenses + GRN by declared month)
-    const vatBooks = payM && payM.vat && payM.vat.output != null ? payM.vat : null;   // same month as the VAT tile
+    const vatBooks = payV && payV.vat && payV.vat.output != null ? payV.vat : null;   // same quarter as the VAT tile
     const vatPay = vatBooks ? vatBooks.books : (data?.vat_payable ?? 0);
     const outVat = vatBooks ? vatBooks.output : (data?.sales.vat ?? 0);
     const inVat = vatBooks ? vatBooks.input : (data?.buy.vat ?? 0);
@@ -479,7 +487,9 @@ export default function Home() {
 
     // src = the /bir/payables answer the tile's filed / paid pill comes from
     const payCards = [
-        { key: "vat", label: "VAT payable", neg: "Excess input VAT", hint: `${latest.monthLabel} · Output − Input VAT`, src: payM, value: payM ? payM.vat.books : payM === false ? null : undefined, to: "/bir/vat-summary", c: "pv-g1", icon: "fileText" },
+        // VAT = the quarter we are in (2550Q), not the last month – Dec sales show right away
+        // { key: "vat", label: "VAT payable", neg: "Excess input VAT", hint: `${latest.monthLabel} · Output − Input VAT`, src: payM, value: payM ? payM.vat.books : payM === false ? null : undefined, to: "/bir/vat-summary", c: "pv-g1", icon: "fileText" },
+        { key: "vat", label: "VAT payable", neg: "Excess input VAT", hint: `${latest.vqLabel} · 2550Q · Output − Input VAT`, src: payV, value: payV ? payV.vat.books : payV === false ? null : undefined, to: "/bir/vat-summary", c: "pv-g1", icon: "fileText" },
         { key: "ewt", label: "Withholding tax payable", neg: "Withholding tax payable", hint: `${latest.monthLabel} · 0619-E`, src: payM, value: payM ? payM.ewt.books : payM === false ? null : undefined, to: "/bir/returns", c: "pv-g2", icon: "cart" },
         { key: "income", label: "Income tax payable", neg: "Income tax (excess credits)", hint: `${latest.qLabel} · ${latest.q === 4 ? "Annual" : "Quarterly"} ITR`, src: null, value: incomeTax, to: "/bir/income-tax", c: "pv-g3", icon: "barChart" },
         { key: "comp", label: "Compensation payable", neg: "Compensation payable", hint: `${latest.monthLabel} · 1601-C`, src: payM, value: payM ? (payM.comp.returns ? payM.comp.filed : null) : payM === false ? null : undefined, to: "/bir/returns", c: "pv-g4", icon: "wallet" },
@@ -599,7 +609,7 @@ export default function Home() {
                 </div>
 
                 <div className="hd-card hd-vat">
-                    <header className="hd-card-head"><h3>VAT · {latest.monthLabel}</h3></header>
+                    <header className="hd-card-head"><h3>VAT · {latest.vqLabel}</h3></header>
                     {data ? (
                         <>
                             <div className="hd-ring">
