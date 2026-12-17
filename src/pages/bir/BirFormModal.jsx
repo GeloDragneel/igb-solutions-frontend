@@ -142,9 +142,9 @@ export function BirFilingModal({ filename, title, onClose, onDone }) {
         return () => { alive = false; };
     }, [filename]);
 
-    const itemOpts = useMemo(() => [{ value: "", label: "— Select item —" },
-    ...(data?.items || []).map((i) => ({ value: String(i.id), label: i.name || `Item ${i.id}`, hint: `#${i.id}` }))], [data]);
-    const noDefaultItem = data && !data.item_id;
+    // const itemOpts = useMemo(() => [{ value: "", label: "— Select item —" },
+    // ...(data?.items || []).map((i) => ({ value: String(i.id), label: i.name || `Item ${i.id}`, hint: `#${i.id}` }))], [data]);
+    // const noDefaultItem = data && !data.item_id;
 
     const accOpts = useMemo(() => [{ value: "", label: "— Select account —" },
     ...(data?.accounts || []).map((a) => ({ value: a.account_code, label: a.account_name, hint: a.account_code }))], [data]);
@@ -152,11 +152,11 @@ export function BirFilingModal({ filename, title, onClose, onDone }) {
     const set = (key, k, v) => setLines((ls) => ls.map((l) => (l.key === key ? { ...l, [k]: v } : l)));
 
     // "+ New account" → the same Add Account popup as Setup → Charts of Account
-    const openNew = async (l) => {
+    const openNew = async (l, typed) => {
         try {
             const list = coa || await apiFetch("/accounts");
             setCoa(list);
-            setAdding({ key: l.key, name: l.label, kind: l.kind || 1 });
+            setAdding({ key: l.key, name: (typed || "").trim() || l.label, kind: l.kind || 1 });
         } catch (e) {
             notify(e.message || "Couldn't load the chart of accounts.", "error");
         }
@@ -214,14 +214,15 @@ export function BirFilingModal({ filename, title, onClose, onDone }) {
         if (toPay <= 0) return setError("Credits are more than the debit, so there is nothing to pay.");
         const used = lines.filter((l) => l.bill || amt(l) > 0);
         if (used.some((l) => !l.account_code)) return setError("Pick or add an account on every line.");
-        if (!f.item_id) return setError("Pick the item to use on the Expenses lines.");
+        // if (!f.item_id) return setError("Pick the item to use on the Expenses lines.");
         setSaving(true);
         try {
             const r = await apiFetch(`/bir/filing/${encodeURIComponent(filename)}`, {
                 method: "POST",
                 body: JSON.stringify({
                     ...f,
-                    item_id: Number(f.item_id),
+                    declared_month: (f.date || "").slice(0, 7),   // declared month = the month of Date filed
+                    // item_id: Number(f.item_id),
                     lines: used.map((l) => ({ side: l.side, account_code: l.account_code, amount: l.bill ? toPay : amt(l), bill: !!l.bill })),
                 }),
             });
@@ -235,7 +236,7 @@ export function BirFilingModal({ filename, title, onClose, onDone }) {
 
     const missing = lines.filter((l) => (l.bill || amt(l) > 0) && !l.account_code).length;
     const noAmount = !(dr > 0);
-    const blocked = noAmount || toPay <= 0 || missing > 0 || !f.item_id;
+    const blocked = noAmount || toPay <= 0 || missing > 0;   // || !f.item_id
 
     const row = (l) => {
         const isMissing = !l.account_code;
@@ -250,7 +251,8 @@ export function BirFilingModal({ filename, title, onClose, onDone }) {
                 <td className="bfl-c-acc">
                     <div className="bfl-pick">
                         <SearchSelect value={l.account_code} onChange={(v) => set(l.key, "account_code", v)} options={accOpts}
-                            searchPlaceholder="Search account…" aria-label={`${l.label || "Line"} account`} />
+                            searchPlaceholder="Search account…" aria-label={`${l.label || "Line"} account`}
+                            onAddNew={(typed) => openNew(l, typed)} addNewLabel="Add New" />
                         {isMissing && (
                             <button type="button" className="btn btn-sm bfl-addnew" onClick={() => openNew(l)}
                                 title={`Create “${l.label}” in Charts of Account`}>+ New account</button>
@@ -277,8 +279,8 @@ export function BirFilingModal({ filename, title, onClose, onDone }) {
                         {data && (noAmount ? <span className="bfl-src is-bad">The return has no amount — open it, fill it in and Save first</span>
                             : toPay <= 0 ? <span className="bfl-src is-bad">Credits are more than the debit — nothing to pay</span>
                                 : missing > 0 ? <span className="bfl-src is-warn">{missing} line{missing === 1 ? "" : "s"} still need{missing === 1 ? "s" : ""} an account</span>
-                                    : !f.item_id ? <span className="bfl-src is-warn">Pick the item</span>
-                                        : <span className="bfl-src is-ok">Ready to file · entry is balanced</span>)}
+                                    /* : !f.item_id ? <span className="bfl-src is-warn">Pick the item</span> */
+                                    : <span className="bfl-src is-ok">Ready to file · entry is balanced</span>)}
                     </span>
                     <span className="bfl-footbtns">
                         <button className="btn" onClick={onClose} disabled={saving}>Cancel</button>
@@ -317,17 +319,21 @@ export function BirFilingModal({ filename, title, onClose, onDone }) {
                         </div>
                     </section>
 
-                    <div className="bfl-fields">
+                    <div className="bfl-fields" style={{ gridTemplateColumns: "170px minmax(200px, 1fr)" }}>
                         <label><span className="field-label">Date filed</span>
                             <input type="date" className="input" value={f.date} onChange={(e) => setF({ ...f, date: e.target.value })} /></label>
+                        {/* Declared month hidden: always the month of Date filed
                         <label><span className="field-label">Declared month</span>
                             <input type="month" className="input" value={f.declared_month} onChange={(e) => setF({ ...f, declared_month: e.target.value })} /></label>
+                        */}
+                        {/* Item (Expenses lines) removed
                         <div className={`bfl-item${noDefaultItem && !f.item_id ? " is-missing" : ""}`}>
                             <span className="field-label">Item (Expenses lines)</span>
                             <SearchSelect value={f.item_id} onChange={(v) => setF({ ...f, item_id: v })} options={itemOpts}
                                 searchPlaceholder="Search item…" aria-label="Item for the Expenses lines" />
                             {noDefaultItem && !f.item_id && <span className="bfl-hint is-missing">No “Various Expenses - VAT” item — pick one</span>}
                         </div>
+                        */}
                         <label><span className="field-label">Remarks</span>
                             <input className="input" maxLength={255} placeholder="FILE & SUBMITTED" value={f.remarks}
                                 onChange={(e) => setF({ ...f, remarks: e.target.value })} /></label>
@@ -345,7 +351,7 @@ export function BirFilingModal({ filename, title, onClose, onDone }) {
                             </tbody>
                             <tfoot>
                                 <tr>
-                                    <td colSpan={3}><span className="bfl-muted">Saved in Expenses as an unpaid bill · pay it later with <b>Pay</b> (Pay Bill)</span></td>
+                                    <td colSpan={3}><span className="bfl-muted">Saved as filed · posted to the General Journal when you <b>Pay</b></span></td>
                                     <td className="n" colSpan={2}><span className="bfl-tot">DR {n2(dr)} · CR {n2(otherCr + Math.max(0, toPay))}</span></td>
                                 </tr>
                             </tfoot>

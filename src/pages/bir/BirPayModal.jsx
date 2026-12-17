@@ -111,7 +111,10 @@ export default function BirPayModal({ filename, onClose, onDone }) {
                         <div className={done ? "is-done" : "is-balance"}><span>{done ? "Fully paid" : "Balance"}</span><b>{n2(info.balance)}</b></div>
                     </div>
                     <p className="muted small" style={{ margin: "6px 0 12px" }}>
-                        Filed in the General Journal as <b className="mono">{info.jv_no}</b>. Each payment is posted as its own General Journal entry.
+                        {info.jv_no
+                            ? <>Filed in the General Journal as <b className="mono">{info.jv_no}</b>. Each payment is posted as its own General Journal entry.</>
+                            : <>Filed (draft) · the filing entry is posted to the General Journal with this payment. Each payment is posted as its own General Journal entry.</>}
+                        {/* Filed in the General Journal as <b className="mono">{info.jv_no}</b>. Each payment is posted as its own General Journal entry. */}
                     </p>
 
                     {!done && (

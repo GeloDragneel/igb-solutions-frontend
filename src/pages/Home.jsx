@@ -489,8 +489,9 @@ export default function Home() {
     const payCards = [
         // VAT = the quarter we are in (2550Q), not the last month – Dec sales show right away
         // { key: "vat", label: "VAT payable", neg: "Excess input VAT", hint: `${latest.monthLabel} · Output − Input VAT`, src: payM, value: payM ? payM.vat.books : payM === false ? null : undefined, to: "/bir/vat-summary", c: "pv-g1", icon: "fileText" },
-        { key: "vat", label: "VAT payable", neg: "Excess input VAT", hint: `${latest.vqLabel} · 2550Q · Output − Input VAT`, src: payV, value: payV ? payV.vat.books : payV === false ? null : undefined, to: "/bir/vat-summary", c: "pv-g1", icon: "fileText" },
-        { key: "ewt", label: "Withholding tax payable", neg: "Withholding tax payable", hint: `${latest.monthLabel} · 0619-E`, src: payM, value: payM ? payM.ewt.books : payM === false ? null : undefined, to: "/bir/returns", c: "pv-g2", icon: "cart" },
+        // what is still to pay = books − paid on the filed returns (a paid 2550Q no longer shows)
+        { key: "vat", label: "VAT payable", neg: "Excess input VAT", hint: `${latest.vqLabel} · 2550Q · Output − Input VAT`, src: payV, value: payV ? Math.round((payV.vat.books - (payV.vat.paid || 0)) * 100) / 100 : payV === false ? null : undefined, to: "/bir/vat-summary", c: "pv-g1", icon: "fileText" },
+        { key: "ewt", label: "Withholding tax payable", neg: "Withholding tax payable", hint: `${latest.monthLabel} · 0619-E`, src: payM, value: payM ? Math.round((payM.ewt.books - (payM.ewt.paid || 0)) * 100) / 100 : payM === false ? null : undefined, to: "/bir/returns", c: "pv-g2", icon: "cart" },
         { key: "income", label: "Income tax payable", neg: "Income tax (excess credits)", hint: `${latest.qLabel} · ${latest.q === 4 ? "Annual" : "Quarterly"} ITR`, src: null, value: incomeTax, to: "/bir/income-tax", c: "pv-g3", icon: "barChart" },
         { key: "comp", label: "Compensation payable", neg: "Compensation payable", hint: `${latest.monthLabel} · 1601-C`, src: payM, value: payM ? (payM.comp.returns ? payM.comp.filed : null) : payM === false ? null : undefined, to: "/bir/returns", c: "pv-g4", icon: "wallet" },
     ];
