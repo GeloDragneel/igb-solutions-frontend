@@ -6,6 +6,7 @@ import Icon from "../components/Icons";
 import Modal from "../components/Modal";
 import { fmtDate, money } from "../utils/format";
 import { calc as itsCalc, fromApi as itsFromApi } from "./bir/IncomeTaxSummary";
+import AgingReport from "./books/AgingReport";
 import "./HomePayables.css";
 import "./HomeDetail.css";
 import "./HomeCalendar.css";
@@ -486,6 +487,7 @@ export default function Home() {
 
     const topMax = Math.max(1, ...(data?.top_customers || []).map((c) => c.total));
     const [detail, setDetail] = useState(null);      // tile popup: { kind, label, to, value }
+    const [agingOpen, setAgingOpen] = useState(null); // "ar" | "ap" – Receivables / Payables popup
 
     return (
         <div className="hd">
@@ -529,7 +531,12 @@ export default function Home() {
             <section className="hd-tiles">
                 {tiles.map((t, i) => (
                     <button type="button" key={t.label} className={`hd-tile ${t.g}`} style={{ textAlign: "left", border: 0, cursor: "pointer", font: "inherit", width: "100%" }}
-                        onClick={() => { const kind = ["sales", "buy", "ar", "ap"][i]; setDetail({ kind, label: t.label, to: t.to, value: t.value, flow: data?.detail?.[kind] }); }}>
+                        onClick={() => {
+                            const kind = ["sales", "buy", "ar", "ap"][i];
+                            // Accounts receivable / payable → the same screen as Books & Ledger → Receivables / Payables, in a popup
+                            if (kind === "ar" || kind === "ap") return setAgingOpen(kind);
+                            setDetail({ kind, label: t.label, to: t.to, value: t.value, flow: data?.detail?.[kind] });
+                        }}>
                         <div className="hd-tile-top">
                             <span className="hd-tile-icon"><Icon name={t.icon} size={18} /></span>
                             <span className="hd-tile-label">{t.label}</span>
@@ -613,6 +620,15 @@ export default function Home() {
             </section>
 
             {detail && <TileDetail tile={detail} from={fromMonth} to={toMonth} onClose={() => setDetail(null)} />}
+            {agingOpen && (
+                <Modal title={agingOpen === "ar" ? "Accounts Receivable" : "Accounts Payable"} onClose={() => setAgingOpen(null)} size="xxlg"
+                    footer={<>
+                        <Link to={agingOpen === "ar" ? "/books/receivables" : "/books/payables"} className="btn" onClick={() => setAgingOpen(null)}>Open in Books &amp; Ledger</Link>
+                        <button className="btn btn-primary" onClick={() => setAgingOpen(null)}>Close</button>
+                    </>}>
+                    <AgingReport type={agingOpen} mode="asof" embedded initialMonth={toMonth} />
+                </Modal>
+            )}
 
             {/* all upcoming BIR deadlines (next 12 months) */}
             {allOpen && (

@@ -24,7 +24,7 @@ const fmtMonth = (ym) => { const [y, m] = ym.split("-").map(Number); return `${M
  * type   "ar" | "ap"
  * mode   "asof" | "aged"
  */
-export default function AgingReport({ type, mode }) {
+export default function AgingReport({ type, mode, embedded = false, initialMonth = null }) {
   const { user } = useAuth();
   const notify = useToast();
   const location = useLocation();
@@ -37,7 +37,7 @@ export default function AgingReport({ type, mode }) {
     { to: `${base}/aged`, label: ar ? "Aged Receivable" : "Aged Payable" },
   ];
 
-  const [month, setMonth] = useState(thisMonth);
+  const [month, setMonth] = useState(initialMonth || thisMonth);
   const [filterType, setFilterType] = useState("DM");
   const [dmFrom, setDmFrom] = useState(`${now.getFullYear()}-01`);
   const [dmTo, setDmTo] = useState(thisMonth);
@@ -128,7 +128,7 @@ export default function AgingReport({ type, mode }) {
         query={query}
         setQuery={setQuery}
         placeholder={`Search ${party.toLowerCase()} or invoice #...`}
-        navTabs={tabs}
+        navTabs={embedded ? undefined : tabs}        // in the Home popup: no tabs (they'd leave Home)
         actions={[
           { label: loading ? "Loading…" : "Search", icon: "refresh", onClick: load, disabled: loading },
           { label: busy === "xlsx" ? "Preparing…" : "Excel", icon: "download", onClick: () => exportIt("xlsx"), disabled: !data || !!busy || loading },
@@ -173,7 +173,7 @@ export default function AgingReport({ type, mode }) {
             )}
           </div>
         }
-        sticky
+        sticky={!embedded}
       />
 
       {error && <div className="alert-error" role="alert">{error} <button className="btn btn-sm" onClick={load}>Try again</button></div>}
